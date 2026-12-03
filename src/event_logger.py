@@ -33,20 +33,29 @@ def log_event(event, frame, recent_frames, database_path):
     # recent frames is a deque
     # only save clip if there are frames in deque
     if recent_frames:
-        height, width = recent_frames[0].shape[:2]
+        height, width = recent_frames[0][1].shape[:2]
 
         codec = cv2.VideoWriter.fourcc(*"mp4v")
         writer = cv2.VideoWriter(
             clip_path,
             codec,
-            20,
+            15,
             (width, height)
         )
         if writer.isOpened():
-            for image in recent_frames:
-                writer.write(image)
-
-            writer.release()
+            try:
+                frames = list(recent_frames)
+                start_time = frames[0][0]
+                last_interval = frames[-1][0] - frames[-2][0] if len(frames) > 1 else 1 / 15
+                written = 0
+                for index, (timestamp, image) in enumerate(frames):
+                    end_time = frames[index + 1][0] if index + 1 < len(frames) else timestamp + last_interval
+                    target = max(written, round((end_time - start_time) * 15))
+                    for _ in range(target - written):
+                        writer.write(image)
+                    written = target
+            finally:
+                writer.release()
         else:
             print("The video could not be opened for writing")
             clip_path = None
@@ -66,7 +75,7 @@ def log_event(event, frame, recent_frames, database_path):
             duration,
             snapshot_path,
             clip_path,
-            reviewed)
+            suspicious)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
@@ -77,7 +86,7 @@ def log_event(event, frame, recent_frames, database_path):
             event['duration'], 
             str(snapshot_path) if snapshot_path else None, 
             str(clip_path) if clip_path else None,
-            0
+            None
         )
     )
     connection.commit()
