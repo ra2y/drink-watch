@@ -1,8 +1,16 @@
+from argparse import ArgumentParser
+
 import cv2
 import numpy as np
 import json
 
-cap = cv2.VideoCapture(0)
+parser = ArgumentParser(description="Calibrate zones using a camera feed.")
+parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
+args = parser.parse_args()
+
+cap = cv2.VideoCapture(args.camera)
+if not cap.isOpened():
+    parser.exit(1, f"DA CAM IS NOT ON! Camera Index: {args.camera}.\n")
 
 # first 4 clicks is the till, next 4 are the drink area.
 points = []

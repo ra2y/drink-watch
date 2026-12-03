@@ -8,6 +8,13 @@ mkdir -p config
 python src/calibrate_zones.py
 ```
 
+## Use an iPhone as the camera
+
+```sh
+python src/calibrate_zones.py --camera 1
+python src/main.py --camera 1
+```
+
 ## Roadmap
 
 - [x] Set up the environment and camera zone calibration

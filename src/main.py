@@ -1,9 +1,9 @@
+from argparse import ArgumentParser
+
 import cv2
 import json
 import time
 import numpy as np
-from detection import create_model, detect_objects
-from hand_tracking import create_landmarker, detect_hands, draw_hands
 from rule_engine import check_rules
 
 
@@ -28,13 +28,15 @@ def get_hand_owner(wrist_pt, people):
     return None
 
 
-def main():
+def main(camera_index=0):
+    from detection import create_model, detect_objects
+    from hand_tracking import create_landmarker, detect_hands, draw_hands
+
     zones = load_zones("config/zones.json")
-    camera = cv2.VideoCapture(0)
+    camera = cv2.VideoCapture(camera_index)
 
     if not camera.isOpened():
-        print("DA CAM IS NOT ON!")
-        return
+        raise SystemExit(f"DA CAM IS NOT ON! Camera Index: {camera_index}.")
 
     person_model = create_model()
     hand_landmarker = create_landmarker()
@@ -115,4 +117,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = ArgumentParser(description="Monitor calibrated zones.")
+    parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
+    main(parser.parse_args().camera)
