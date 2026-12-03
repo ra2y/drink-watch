@@ -29,17 +29,23 @@ def thumbnail(path, modified):
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
+@st.cache_data(max_entries=1, show_spinner=False)
+def load_events(modified):
+    with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True)) as conn:
+        return pd.read_sql_query("SELECT * FROM events ORDER BY timestamp DESC, id DESC", conn)
+
+
 def main():
     st.set_page_config(page_title="Drink Watch · Event review", layout="wide")
     st.caption("Drink Watch")
     st.title("Event review")
-    st.button("Refresh events")
+    if st.button("Refresh events"):
+        load_events.clear()
     if not DATABASE.exists():
         st.info("Events will appear here once capture begins logging.")
         return
 
-    with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True)) as conn:
-        events = pd.read_sql_query("SELECT * FROM events ORDER BY timestamp DESC, id DESC", conn)
+    events = load_events(DATABASE.stat().st_mtime_ns)
     if events.empty:
         st.info("No events have been logged yet.")
         return
@@ -66,7 +72,7 @@ def main():
             previews.append(None)
     events = events.assign(snapshot=previews, reviewed=events.reviewed.eq(1))
     st.subheader("Event log")
-    st.dataframe(events, hide_index=True, use_container_width=True,
+    st.dataframe(events, hide_index=True,
                  column_order=["snapshot", "id", "timestamp", "event_type", "zone", "track_id", "duration", "reviewed"],
                  column_config={"snapshot": st.column_config.ImageColumn("Snapshot"), "id": "Event ID",
                                 "timestamp": "Recorded", "event_type": "Event type", "zone": "Zone",
@@ -83,6 +89,7 @@ def main():
     if st.button("Reviewed" if event.reviewed else "Mark reviewed", disabled=bool(event.reviewed)):
         with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=rw", uri=True)) as conn, conn:
             conn.execute("UPDATE events SET reviewed = 1 WHERE id = ?", (int(selected),))
+        load_events.clear()
         st.rerun()
 
 
