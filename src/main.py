@@ -28,7 +28,7 @@ def get_hand_owner(wrist_pt, people):
     return None
 
 
-def main(camera_index=0):
+def main(camera_index=1):
     from detection import create_model, detect_objects
     from hand_tracking import create_landmarker, detect_hands, draw_hands
 
@@ -118,5 +118,5 @@ def main(camera_index=0):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description="Monitor calibrated zones.")
-    parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
+    parser.add_argument("--camera", type=int, default=1, help="OpenCV camera index (default: 1; use 0 for Continuity Camera)")
     main(parser.parse_args().camera)

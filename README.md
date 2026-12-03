@@ -10,9 +10,13 @@ python src/calibrate_zones.py
 
 ## Use an iPhone as the camera
 
+The laptop camera is the default. Add `--camera 0` to use the Continuity Camera:
+
 ```sh
-python src/calibrate_zones.py --camera 1
-python src/main.py --camera 1
+python src/calibrate_zones.py
+python src/main.py
+python src/calibrate_zones.py --camera 0
+python src/main.py --camera 0
 ```
 
 ## Roadmap

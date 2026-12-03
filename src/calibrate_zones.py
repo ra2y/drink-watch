@@ -5,7 +5,7 @@ import numpy as np
 import json
 
 parser = ArgumentParser(description="Calibrate zones using a camera feed.")
-parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
+parser.add_argument("--camera", type=int, default=1, help="OpenCV camera index (default: 1; use 0 for Continuity Camera)")
 args = parser.parse_args()
 
 cap = cv2.VideoCapture(args.camera)

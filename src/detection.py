@@ -25,4 +25,4 @@ def detect_objects(frame, model):
 
 
 def create_model():
-    return YOLO("./models/yolo26n.pt")
+    return YOLO("./models/yolo26n-pose.pt")
