@@ -9,10 +9,9 @@ from event_logger import log_event
 from collections import deque
 from database import initialize_database
 from pathlib import Path
+from detection import create_model, detect_objects
+from hand_tracking import create_landmarker, detect_hands, draw_hands
 
-db_path = Path("data/events.db")
-is_new_db = not db_path.exists()
-initialize_database(db_path)
 
 def load_zones(filename):
     with open(filename, "r") as file:
@@ -36,8 +35,12 @@ def get_hand_owner(wrist_pt, people):
 
 
 def main(camera_index=1):
-    from detection import create_model, detect_objects
-    from hand_tracking import create_landmarker, detect_hands, draw_hands
+    db_directory = Path("data/events.db")
+
+    if not db_directory.is_file():
+        db_directory.parent.mkdir(parents=True, exist_ok=True)
+
+        initialize_database(db_directory)
 
     zones = load_zones("config/zones.json")
     camera = cv2.VideoCapture(camera_index)
@@ -48,8 +51,8 @@ def main(camera_index=1):
     person_model = create_model()
     hand_landmarker = create_landmarker()
     last_timestamp = 0
-    
-    frame_buffer = deque(maxlen=30) # 30 frames
+
+    frame_buffer = deque(maxlen=30)  # 30 frames
 
     while True:
         success, frame = camera.read()
@@ -120,7 +123,6 @@ def main(camera_index=1):
             )
 
         cv2.imshow("Bar Surveillance", frame)
-
 
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break

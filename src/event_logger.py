@@ -18,10 +18,10 @@ def log_event(event, frame, recent_frames, database_path):
     label = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     # looks like till_intrusion_20261202103032
-    event_name = event.event_type + "_" + label
+    event_name = event["event_type"] + "_" + label
 
     snapshot_path = snapshot_directory / (event_name + ".jpg")
-    clip_path = clip_directory / event_name + ".mp4"
+    clip_path = clip_directory / (event_name + ".mp4")
     
     sucess = cv2.imwrite(str(snapshot_path), frame)
 
@@ -63,7 +63,7 @@ def log_event(event, frame, recent_frames, database_path):
             event_type, 
             zone,
             track_id,
-            confidence,
+            duration,
             snapshot_path,
             clip_path,
             reviewed)
@@ -71,10 +71,10 @@ def log_event(event, frame, recent_frames, database_path):
         """,
         (
             label, 
-            event.event_type, 
-            event.zone, 
-            event.track_id, 
-            event.confidence, 
+            event['event_type'], 
+            event['zone'], 
+            event['track_id'], 
+            event['duration'], 
             str(snapshot_path) if snapshot_path else None, 
             str(clip_path) if clip_path else None,
             0
