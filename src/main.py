@@ -7,7 +7,12 @@ import numpy as np
 from rule_engine import check_rules
 from event_logger import log_event
 from collections import deque
+from database import initialize_database
+from pathlib import Path
 
+db_path = Path("data/events.db")
+is_new_db = not db_path.exists()
+initialize_database(db_path)
 
 def load_zones(filename):
     with open(filename, "r") as file:
