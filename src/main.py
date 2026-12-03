@@ -5,6 +5,7 @@ import json
 import time
 import numpy as np
 from rule_engine import check_rules
+from event_logger import log_event
 from collections import deque
 
 
@@ -84,6 +85,7 @@ def main(camera_index=1):
                 )
                 if event is not None:
                     print("EVENT:", event)
+                    log_event(event, frame, frame_buffer, "data/events.db")
 
                 cv2.putText(
                     frame,
@@ -113,6 +115,7 @@ def main(camera_index=1):
             )
 
         cv2.imshow("Bar Surveillance", frame)
+
 
         if cv2.waitKey(1) & 0xFF == ord("q"):
             break
