@@ -35,7 +35,7 @@ def log_event(event, frame, recent_frames, database_path):
     if recent_frames:
         height, width = recent_frames[0].shape[:2]
 
-        codec = cv2.VideoWriter_fourcc(*"mp4v")
+        codec = cv2.VideoWriter.fourcc(*"mp4v")
         writer = cv2.VideoWriter(
             clip_path,
             codec,
