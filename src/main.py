@@ -52,7 +52,7 @@ def main(camera_index=1):
             break
 
         # add frame to deque
-        frame_buffer.append(frame)
+        frame_buffer.append(frame.copy())
 
         frame_height, frame_width = frame.shape[:2]
 
