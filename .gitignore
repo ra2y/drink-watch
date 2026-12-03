@@ -5,3 +5,4 @@ config/*
 !config/.gitkeep
 models/*
 .DS_Store
+data/*
