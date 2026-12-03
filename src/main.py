@@ -5,6 +5,7 @@ import json
 import time
 import numpy as np
 from rule_engine import check_rules
+from collections import deque
 
 
 def load_zones(filename):
@@ -41,12 +42,17 @@ def main(camera_index=1):
     person_model = create_model()
     hand_landmarker = create_landmarker()
     last_timestamp = 0
+    
+    frame_buffer = deque(maxlen=30) # 30 frames
 
     while True:
         success, frame = camera.read()
         if not success:
             print("we cannot read dis frame")
             break
+
+        # add frame to deque
+        frame_buffer.append(frame)
 
         frame_height, frame_width = frame.shape[:2]
 
@@ -118,5 +124,10 @@ def main(camera_index=1):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description="Monitor calibrated zones.")
-    parser.add_argument("--camera", type=int, default=1, help="OpenCV camera index (default: 1; use 0 for Continuity Camera)")
+    parser.add_argument(
+        "--camera",
+        type=int,
+        default=1,
+        help="OpenCV camera index (default: 1; use 0 for Continuity Camera)",
+    )
     main(parser.parse_args().camera)
