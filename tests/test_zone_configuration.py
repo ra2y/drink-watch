@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from zones import load_zones, save_zones
+from zones import load_zones, save_zones, ZoneFile
 
 
 class ZoneConfigurationTests(unittest.TestCase):
@@ -17,3 +17,14 @@ class ZoneConfigurationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_zones({'till_zone': [], 'drink_zone': points}, path)
             self.assertEqual(load_zones(path)['till_zone'].tolist(), points)
+
+    def test_reload_detects_saved_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'zones.json'
+            watcher = ZoneFile(path)
+            self.assertEqual(watcher.refresh(), {})
+            self.assertIsNone(watcher.refresh())
+            points = [[0, 0], [9, 0], [9, 9], [0, 9]]
+            save_zones({'till_zone': points, 'drink_zone': points}, path)
+            self.assertEqual(watcher.refresh()['till_zone'].tolist(), points)
+            self.assertIsNone(watcher.refresh())

@@ -32,7 +32,7 @@ with patch.object(app, 'live_monitor', return_value=monitor), patch.object(app, 
             (root / "dashboard").mkdir()
             (root / "data").mkdir()
             (root / "src").mkdir()
-            for name in ("database.py", "zones.py", "live_monitor.py"):
+            for name in ("database.py", "zones.py", "live_monitor.py", "event_store.py"):
                 (root / "src" / name).write_bytes((Path("src") / name).read_bytes())
             app = root / "dashboard/app.py"
             app.write_bytes(Path(__file__).with_name("app.py").read_bytes())
@@ -60,7 +60,7 @@ with patch.object(app, 'live_monitor', return_value=monitor), patch.object(app, 
             app.write_bytes(Path(__file__).with_name("app.py").read_bytes())
             (root / "data").mkdir()
             (root / "src").mkdir()
-            for name in ("database.py", "zones.py", "live_monitor.py"):
+            for name in ("database.py", "zones.py", "live_monitor.py", "event_store.py"):
                 (root / "src" / name).write_bytes((Path("src") / name).read_bytes())
             db = root / "data/events.db"
             ui = AppTest.from_file(str(app), default_timeout=60).run()

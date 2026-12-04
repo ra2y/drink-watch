@@ -2,9 +2,9 @@ from argparse import ArgumentParser
 
 import cv2
 import time
-import threading
 from rule_engine import ZoneRules
-from zones import load_zones
+from zones import ZoneFile
+from live_monitor import CameraReader
 from event_logger import log_event
 from collections import deque
 from database import initialize_database
@@ -42,58 +42,19 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
     db_directory.parent.mkdir(parents=True, exist_ok=True)
     initialize_database(db_directory)
 
-    zone_file = Path("config/zones.json")
-    zones = load_zones(zone_file) if zone_file.exists() else {}
-    zone_version = zone_file.stat().st_mtime_ns if zone_file.exists() else None
+    zone_file = ZoneFile("config/zones.json")
     rules = ZoneRules()
+    rules.set_zones(zone_file.refresh())
     camera = cv2.VideoCapture(camera_index)
 
     if not camera.isOpened():
+        camera.release()
         raise SystemExit(f"DA CAM IS NOT ON! Camera Index: {camera_index}.")
 
-    latest_frame = None
-    latest_detections = None
-    frame_ready = threading.Condition()
-    capture_stopped = threading.Event()
-    capture_error = None
-
-    def read_camera():
-        nonlocal latest_frame, capture_error
-        try:
-            first_frame_deadline = time.monotonic() + 3
-            received_frame = False
-            while not capture_stopped.is_set() and (stop_event is None or not stop_event.is_set()):
-                success, frame = camera.read()
-                if not success:
-                    if not received_frame and time.monotonic() < first_frame_deadline:
-                        capture_stopped.wait(0.1)
-                        continue
-                    if stop_event is None or not stop_event.is_set():
-                        capture_error = "Could not read a frame from the camera."
-                    break
-                received_frame = True
-                preview = frame.copy()
-                detections = latest_detections
-                if detections is not None and time.monotonic() - detections[2] < 1:
-                    draw_detections(preview, *detections[:2])
-                frame_callback(preview)
-                with frame_ready:
-                    latest_frame = frame
-                    frame_ready.notify()
-        except Exception as error:
-            capture_error = f"Camera preview failed: {error}"
-        finally:
-            capture_stopped.set()
-            with frame_ready:
-                frame_ready.notify()
-
-    reader = None
-    if frame_callback is not None:
-        reader = threading.Thread(target=read_camera, daemon=True)
-        reader.start()
-
+    reader = CameraReader(camera, stop_event, frame_callback, draw_detections)
     hand_landmarker = None
     try:
+        reader.start()
         person_model = create_model()
         hand_landmarker = create_landmarker()
         last_timestamp = 0
@@ -101,25 +62,14 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
         frame_buffer = deque(maxlen=30)  # 30 frames
 
         while stop_event is None or not stop_event.is_set():
-            version = zone_file.stat().st_mtime_ns if zone_file.exists() else None
-            if version != zone_version:
-                zones = load_zones(zone_file) if version is not None else {}
-                zone_version = version
-                rules.reset()
-            if reader is not None:
-                with frame_ready:
-                    frame_ready.wait_for(lambda: latest_frame is not None or capture_stopped.is_set(), timeout=0.2)
-                    if latest_frame is None:
-                        if capture_stopped.is_set():
-                            break
-                        continue
-                    frame = latest_frame
-                    latest_frame = None
-            else:
-                success, frame = camera.read()
-                if not success:
-                    print("we cannot read dis frame")
+            zones = zone_file.refresh()
+            if zones is not None:
+                rules.set_zones(zones)
+            frame = reader.next_frame()
+            if frame is None:
+                if reader.stopped.is_set():
                     break
+                continue
 
             # add frame to deque
             frame_buffer.append(frame.copy())
@@ -135,7 +85,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
             timestamp = max(int(time.monotonic() * 1000), last_timestamp + 1)
             last_timestamp = timestamp
             hands = detect_hands(frame, hand_landmarker, timestamp)
-            latest_detections = (objects, hands, time.monotonic())
+            reader.update_detections(objects, hands)
             frame = annotated_frame
             draw_hands(frame, hands)
 
@@ -151,7 +101,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 owner_id = get_hand_owner((wrist_x, wrist_y), people)
                 if owner_id is not None:
                     event = rules.check(
-                        track_id=owner_id, fingertip_point=(finger_x, finger_y), zones=zones
+                        track_id=owner_id, fingertip_point=(finger_x, finger_y)
                     )
                     if event is not None:
                         print("EVENT:", event)
@@ -170,7 +120,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 cv2.circle(frame, (finger_x, finger_y), 6, (0, 0, 255), -1)
 
             # Draw the configured zones
-            for zone_name, polygon in zones.items():
+            for zone_name, polygon in rules.zones.items():
                 cv2.polylines(frame, [polygon], True, (255, 0, 0), 2)
 
                 x, y = polygon[0]
@@ -188,18 +138,15 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 cv2.imshow("Bar Surveillance", frame)
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
-        if capture_error:
-            raise RuntimeError(capture_error)
-
     finally:
-        capture_stopped.set()
-        if reader is not None:
-            reader.join(timeout=2)
-        camera.release()
-        if hand_landmarker is not None:
-            hand_landmarker.close()
-        if frame_callback is None:
-            cv2.destroyAllWindows()
+        try:
+            if hand_landmarker is not None:
+                hand_landmarker.close()
+        finally:
+            reader.close()
+            camera.release()
+            if frame_callback is None:
+                cv2.destroyAllWindows()
 
 
 

@@ -7,7 +7,6 @@ import time
 import sqlite3
 import subprocess
 import tempfile
-from contextlib import closing
 from pathlib import Path
 
 import cv2
@@ -24,6 +23,7 @@ DATABASE = ROOT / "data/events.db"
 ZONE_FILE = ROOT / "config/zones.json"
 sys.path.insert(0, str(ROOT / "src"))
 from database import initialize_database
+from event_store import read_events, mark_reviewed
 from zones import save_zones as write_zones
 
 
@@ -66,7 +66,7 @@ def live_view():
     else:
         index = camera.number_input("Camera index", min_value=0, value=1, step=1, disabled=running)
     if running:
-        if st.button("Stop camera"):
+        if st.button("Stopping camera…" if monitor.stop_event.is_set() else "Stop camera", disabled=monitor.stop_event.is_set()):
             monitor.stop()
     elif st.button("Start camera", type="primary"):
         monitor.start(index)
@@ -130,8 +130,7 @@ def playable_video(path, modified):
 
 @st.cache_data(max_entries=1, show_spinner=False)
 def load_events(modified):
-    with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True)) as conn:
-        return pd.read_sql_query("SELECT * FROM events ORDER BY timestamp DESC, id DESC", conn)
+    return read_events(DATABASE)
 
 
 def database_version():
@@ -237,8 +236,7 @@ def main():
                 with st.expander("View snapshot"):
                     st.image(str(media_path(event.snapshot_path)), caption=f"Snapshot from event #{selected}")
             if st.button("Reviewed" if event.reviewed else "Mark reviewed", disabled=bool(event.reviewed), type="primary"):
-                with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=rw", uri=True)) as conn, conn:
-                    conn.execute("UPDATE events SET reviewed = 1 WHERE id = ?", (int(selected),))
+                mark_reviewed(DATABASE, selected)
                 load_events.clear()
                 st.rerun()
 

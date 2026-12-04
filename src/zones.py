@@ -47,3 +47,20 @@ def save_zones(data, path, width=None, height=None):
     finally:
         if temp and os.path.exists(temp):
             os.unlink(temp)
+
+
+class ZoneFile:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.version = object()
+
+    def refresh(self):
+        try:
+            version = self.path.stat().st_mtime_ns
+        except FileNotFoundError:
+            version = None
+        if version == self.version:
+            return None
+        zones = load_zones(self.path)
+        self.version = version
+        return zones

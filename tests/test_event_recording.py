@@ -27,3 +27,33 @@ class EventRecordingTests(unittest.TestCase):
                 paths = [Path(row[0]) for row in conn.execute('SELECT snapshot_path FROM events')]
             self.assertEqual(len(set(paths)), 2)
             self.assertTrue(all(path.is_file() for path in paths))
+
+    def test_failed_database_write_removes_new_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
+            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root), patch('event_logger.insert_event', side_effect=sqlite3.OperationalError('unavailable')):
+                with self.assertRaises(sqlite3.OperationalError):
+                    log_event(event, np.zeros((10, 10, 3), dtype=np.uint8), [], root / 'events.db')
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_media_write_exception_removes_partial_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
+            def failed_write(path, frame):
+                Path(path).touch()
+                raise OSError('write failed')
+            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root), patch('event_logger.cv2.imwrite', side_effect=failed_write):
+                with self.assertRaises(OSError):
+                    log_event(event, np.zeros((10, 10, 3), dtype=np.uint8), [], root / 'events.db')
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_review_does_not_create_a_missing_database(self):
+        from event_store import read_events, mark_reviewed
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'missing.db'
+            for action in (lambda: read_events(path), lambda: mark_reviewed(path, 1)):
+                with self.assertRaises(sqlite3.OperationalError):
+                    action()
+                self.assertFalse(path.exists())

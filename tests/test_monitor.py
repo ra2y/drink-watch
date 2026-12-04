@@ -30,3 +30,27 @@ class MonitorTests(unittest.TestCase):
             monitor.stop()
             monitor.thread.join(1)
             self.assertEqual(calls, [0, 1])
+
+    def test_blocked_camera_read_does_not_publish_after_stop(self):
+        from live_monitor import CameraReader
+        from unittest.mock import Mock
+        entered, resume = threading.Event(), threading.Event()
+        stop = threading.Event()
+        def read():
+            entered.set()
+            resume.wait(1)
+            return True, object()
+        camera = Mock()
+        camera.read.side_effect = read
+        callback = Mock()
+        reader = CameraReader(camera, stop, callback, Mock())
+        reader.start()
+        self.assertTrue(entered.wait(1))
+        stop.set()
+        closer = threading.Thread(target=reader.close)
+        closer.start()
+        self.assertTrue(closer.is_alive())
+        resume.set()
+        closer.join(1)
+        self.assertFalse(closer.is_alive())
+        callback.assert_not_called()

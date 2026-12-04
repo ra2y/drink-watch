@@ -17,15 +17,20 @@ def find_zone(point, zones):
 
 class ZoneRules:
     def __init__(self):
+        self.zones = {}
+        self.reset()
+
+    def set_zones(self, zones):
+        self.zones = zones
         self.reset()
 
     def reset(self):
         self.entries = {}
         self.triggered = set()
 
-    def check(self, track_id, fingertip_point, zones):
+    def check(self, track_id, fingertip_point):
         now = time.monotonic()
-        zone_name = find_zone(fingertip_point, zones)
+        zone_name = find_zone(fingertip_point, self.zones)
         if zone_name is None:
             self.entries.pop(track_id, None)
             self.triggered.discard(track_id)
