@@ -1,6 +1,7 @@
 """Summarize annotated observation results without running or tuning models."""
 import argparse
 import json
+import math
 from collections import defaultdict
 from pathlib import Path
 
@@ -31,6 +32,7 @@ def binary_metrics(rows):
 
 def evaluate_split(sessions):
     drinks, relinks, attention, contacts, handoffs, incidents = [], [], [], [], [], []
+    inference_ms = [sample for session in sessions for sample in session.get('inference_ms', [])]
     track_kinds = ('people', 'drinks')
     continuity = {}
     for session in sessions:
@@ -105,6 +107,11 @@ def evaluate_split(sessions):
         }
     return {
         'sessions': len(sessions),
+        'inference_cost_ms': {
+            'samples': len(inference_ms),
+            'total_ms': sum(inference_ms),
+            'mean_ms': sum(inference_ms) / len(inference_ms) if inference_ms else None,
+        },
         'drink_recall': ratio(sum(item['track_id'] is not None for item in drinks), len(drinks)),
         'identity_switches': identity_switches,
         'identity_fragmentations': identity_fragmentations,
@@ -148,6 +155,11 @@ def evaluate(document):
             detail = 'more than one split' if seen[key] != split else 'duplicate session_id and system'
             raise ValueError(f'session {session_id} system {system} appears in {detail}')
         seen[key] = split
+        samples = session.get('inference_ms', [])
+        if not isinstance(samples, list) or any(
+                isinstance(sample, bool) or not isinstance(sample, (int, float)) or
+                not math.isfinite(sample) or sample < 0 for sample in samples):
+            raise ValueError('inference_ms must be a list of finite nonnegative numbers')
         systems_seen.add(system)
         grouped[split].append(session)
     result = {}

@@ -44,6 +44,26 @@ class FootageEvaluationTests(unittest.TestCase):
             subprocess.run([sys.executable, str(ROOT / 'src/evaluate_footage.py'), str(fixture), '--output', str(output)], check=True)
             self.assertEqual(json.loads(output.read_text())['splits']['held_out']['sessions'], 1)
 
+    def test_reports_inference_cost_per_split_and_system(self):
+        result = evaluate({'sessions': [
+            {'session_id': 'clip', 'split': 'held_out', 'system': 'baseline', 'inference_ms': [10, 20]},
+            {'session_id': 'clip', 'split': 'held_out', 'system': 'candidate', 'inference_ms': [5]},
+            {'session_id': 'tune', 'split': 'tuning', 'system': 'baseline', 'inference_ms': [7]},
+        ]})['splits']
+        self.assertEqual(result['held_out']['systems']['baseline']['inference_cost_ms'],
+                         {'samples': 2, 'total_ms': 30, 'mean_ms': 15})
+        self.assertEqual(result['held_out']['systems']['candidate']['inference_cost_ms'],
+                         {'samples': 1, 'total_ms': 5, 'mean_ms': 5})
+        self.assertEqual(result['tuning']['systems']['baseline']['inference_cost_ms'],
+                         {'samples': 1, 'total_ms': 7, 'mean_ms': 7})
+
+    def test_rejects_invalid_inference_cost_samples(self):
+        for sample in (-1, float('inf'), float('nan'), True, '12'):
+            with self.subTest(sample=sample), self.assertRaisesRegex(ValueError, 'inference_ms'):
+                evaluate({'sessions': [
+                    {'session_id': 'clip', 'split': 'held_out', 'inference_ms': [sample]},
+                ]})
+
     def test_rejects_a_session_assigned_to_both_splits(self):
         with self.assertRaisesRegex(ValueError, 'more than one split'):
             evaluate({'sessions': [
