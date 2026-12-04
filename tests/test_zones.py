@@ -19,15 +19,15 @@ class ZoneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "zones.json"
             points = [[0, 0], [9, 0], [9, 9], [0, 9]]
-            zones = {"till_zone": points, "drink_zone": points}
+            zones = {"till_zone": points, "bartender_zone": points}
             with patch.object(app, "ZONE_FILE", path):
                 app.save_zones(zones, 10, 10)
                 saved = path.read_text()
                 with self.assertRaises(ValueError):
-                    app.save_zones({"till_zone": [], "drink_zone": points}, 10, 10)
+                    app.save_zones({"till_zone": [], "bartender_zone": points}, 10, 10)
                 self.assertEqual(path.read_text(), saved)
                 with self.assertRaises(ValueError):
-                    app.save_zones({"till_zone": [[0, 0], [9, 9], [9, 0], [0, 9]], "drink_zone": points}, 10, 10)
+                    app.save_zones({"till_zone": [[0, 0], [9, 9], [9, 0], [0, 9]], "bartender_zone": points}, 10, 10)
                 self.assertEqual(path.read_text(), saved)
 
 

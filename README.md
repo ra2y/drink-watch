@@ -31,6 +31,8 @@ python src/main.py --camera 0
 
 ## Edit zones
 
-Open the dashboard with `streamlit run dashboard/app.py`, start the camera under **Live camera and zones**, and select a zone. Click four corners in order, or drag existing corners to adjust them. Use **Clear selected zone** to redraw it and **Save zones** to apply both zones while monitoring continues. Moving the camera or changing its resolution may require recalibration.
+Open the dashboard with `streamlit run dashboard/app.py`, start the camera under **Live camera and zones**, and select the till or bartender zone. Existing drink zones must be replaced by a bartender zone before monitoring staff. Click four corners in order, or drag existing corners to adjust them. Use **Clear selected zone** to redraw it and **Save zones** to apply both zones while monitoring continues. Moving the camera or changing its resolution may require recalibration.
 
 The dashboard streams the live preview over WebRTC. Install updated dependencies with `python -m pip install -r requirements.txt` and restart Streamlit after updating. The current connection uses direct network candidates; browser and server must be able to reach each other over UDP.
+
+The drink monitoring integration is experimental. Person and drink reidentification use unvalidated appearance matching, and attention uses an approximate face-orientation estimate. The face landmarker model is downloaded on first use. Review alerts manually.

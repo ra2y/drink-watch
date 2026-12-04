@@ -88,9 +88,9 @@ def live_view():
             st.warning("Camera frames have stopped arriving. Try stopping and restarting the camera.")
         try:
             zones = json.loads(ZONE_FILE.read_text()) if ZONE_FILE.exists() else {}
-            zones = {name: zones.get(name, []) for name in ("till_zone", "drink_zone")}
+            zones = {name: zones.get(name, []) for name in ("till_zone", "bartender_zone")}
         except (OSError, ValueError):
-            zones = {"till_zone": [], "drink_zone": []}
+            zones = {"till_zone": [], "bartender_zone": []}
         editor = components.declare_component("zone_editor", path=str(Path(__file__).parent / "zone_editor"))
         value = editor(answer=st.session_state.get("preview_answer"), width=frame.shape[1], height=frame.shape[0], zones=zones, key="zone_editor")
         if value and value.get("type") == "offer" and value.get("nonce") != st.session_state.get("preview_offer"):

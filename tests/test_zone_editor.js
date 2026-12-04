@@ -14,7 +14,7 @@ class Peer {
 const window={addEventListener(type,handler){if(type==='message')listener=handler},parent:{postMessage(value){messages.push(value)}}};
 const document={getElementById:id=>nodes[id],body:{scrollHeight:100}};
 vm.runInNewContext(source,{window,document,RTCPeerConnection:Peer,requestAnimationFrame(){},Math,Date});
-listener({data:{type:'streamlit:render',args:{width:100,height:100,zones:{till_zone:[[0,0],[1,0],[1,1],[0,1]],drink_zone:[[0,0],[1,0],[1,1],[0,1]]}}}});
+listener({data:{type:'streamlit:render',args:{width:100,height:100,zones:{till_zone:[[0,0],[1,0],[1,1],[0,1]],bartender_zone:[[0,0],[1,0],[1,1],[0,1]]}}}});
 nodes.save.onclick();
 assert(messages.some(message=>message.value && message.value.type==='zones'));
 setImmediate(()=>assert(messages.some(message=>message.value && message.value.type==='offer')));

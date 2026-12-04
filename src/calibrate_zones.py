@@ -12,11 +12,11 @@ cap = cv2.VideoCapture(args.camera)
 if not cap.isOpened():
     parser.exit(1, f"DA CAM IS NOT ON! Camera Index: {args.camera}.\n")
 
-# first 4 clicks is the till, next 4 are the drink area.
+# first 4 clicks is the till, next 4 are the bartender area.
 zones = load_zones("config/zones.json")
-points = [tuple(point) for name in ("till_zone", "drink_zone")
-          for point in zones[name].tolist()] if zones else []
-print("Click four till corners, then four drink corners. U: undo, R: reset, S: save, Q: quit.")
+points = [tuple(point) for name in ("till_zone", "bartender_zone")
+          for point in zones.get(name, []).tolist()] if len(zones) == 2 else []
+print("Click four till corners, then four bartender corners. U: undo, R: reset, S: save, Q: quit.")
 
 def mouse_callback(event, x, y, flags, param):
     if event == cv2.EVENT_LBUTTONDOWN and len(points) < 8:
@@ -64,7 +64,7 @@ while True:
     if key == ord("s"):
         try:
             save_zones({"till_zone": [list(p) for p in points[:4]],
-                        "drink_zone": [list(p) for p in points[4:8]]}, "config/zones.json", frame.shape[1], frame.shape[0])
+                        "bartender_zone": [list(p) for p in points[4:8]]}, "config/zones.json", frame.shape[1], frame.shape[0])
             print("Zones saved.")
         except (OSError, ValueError) as error:
             print(f"Zones not saved: {error}")

@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-NAMES = ('till_zone', 'drink_zone')
+NAMES = ('till_zone', 'bartender_zone')
 
 
 def validate_zones(data, width=None, height=None):
@@ -31,7 +31,13 @@ def load_zones(path):
     if not path.exists():
         return {}
     with path.open() as file:
-        return validate_zones(json.load(file))
+        data = json.load(file)
+        if isinstance(data, dict) and 'drink_zone' in data and 'bartender_zone' not in data:
+            # A drink zone cannot identify staff; retain only the existing till.
+            data = {'till_zone': data['till_zone']}
+            points = data['till_zone']
+            return {'till_zone': validate_zones({'till_zone': points, 'bartender_zone': points})['till_zone']}
+        return validate_zones(data)
 
 
 def save_zones(data, path, width=None, height=None):

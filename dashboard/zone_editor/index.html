@@ -13,7 +13,7 @@ button.selected{background:#1769aa;border-color:#1769aa;color:#fff} #save{backgr
 </style></head><body>
 <video id="video" autoplay playsinline muted style="display:none"></video>
 <div class="preview"><canvas id="canvas"></canvas><button id="fullscreen" aria-label="Fullscreen live video">⛶ Fullscreen</button></div>
-<div class="toolbar"><button id="till">Till zone</button><button id="drink">Drink zone</button><button id="clear">Clear selected zone</button><button id="save">Save zones</button></div>
+<div class="toolbar"><button id="till">Till zone</button><button id="drink">Bartender zone</button><button id="clear">Clear selected zone</button><button id="save">Save zones</button></div>
 <div id="message">Click four corners or drag them to edit.</div>
 <script>
 const canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
@@ -41,7 +41,7 @@ function draw(){
   points.forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.fill()});
  }
  document.getElementById('till').className=selected==='till_zone'?'selected':'';
- document.getElementById('drink').className=selected==='drink_zone'?'selected':'';
+ document.getElementById('drink').className=selected==='bartender_zone'?'selected':'';
 }
 window.addEventListener('message',e=>{if(e.data.type!=='streamlit:render')return; const a=e.data.args;
  if(!zones)zones=a.zones;
@@ -49,7 +49,7 @@ window.addEventListener('message',e=>{if(e.data.type!=='streamlit:render')return
  if(a.answer && !answerApplied){answerApplied=true;peer.setRemoteDescription({type:"answer",sdp:a.answer}).catch(()=>{document.getElementById("message").textContent="Could not connect live video."})}
  draw();send('streamlit:setFrameHeight',{height:document.body.scrollHeight});
 });
-for(const [id,name] of [['till','till_zone'],['drink','drink_zone']])document.getElementById(id).onclick=()=>{selected=name;draw()};
+for(const [id,name] of [['till','till_zone'],['drink','bartender_zone']])document.getElementById(id).onclick=()=>{selected=name;draw()};
 document.getElementById('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await canvas.requestFullscreen()}catch{document.getElementById('message').textContent='Fullscreen is unavailable in this browser.'}};
 document.getElementById('clear').onclick=()=>{zones[selected]=[];draw()};
 document.getElementById('save').onclick=()=>{if(Object.values(zones).some(p=>p.length!==4)){document.getElementById('message').textContent='Each zone needs four corners.';return}send('streamlit:setComponentValue',{value:{type:'zones',zones,nonce:Date.now()}})};

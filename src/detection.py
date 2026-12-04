@@ -15,7 +15,7 @@ def detect_objects(frame, model):
 
     # print each detected object's class, confidence, bounds, and tracking ID.
     if result.boxes is not None:
-        for box in result.boxes:
+        for index, box in enumerate(result.boxes):
             class_id = int(box.cls)
             name = model.names[class_id]
             confidence = float(box.conf)
@@ -24,7 +24,8 @@ def detect_objects(frame, model):
             # print(name, confidence, track_id, (x1, y1, x2, y2))
             objects.append(
                 {"bbox": (x1, y1, x2, y2), "track_id": track_id, "class_id": class_id,
-                 "name": name, "confidence": confidence}
+                 "name": name, "confidence": confidence,
+                 "mask": result.masks.xy[index] if result.masks is not None else None}
             )
 
     return objects, result.plot()

@@ -3,6 +3,10 @@ from argparse import ArgumentParser
 import cv2
 import time
 from rule_engine import ZoneRules
+from drink_rules import DrinkRules
+from identity import PersonIdentities, DrinkIdentities
+from attention import create_face_landmarker, detect_faces, assign_faces, attention_for_drink
+from observations import bartender, contacts
 from zones import ZoneFile
 from live_monitor import CameraReader
 from event_logger import log_event
@@ -16,13 +20,10 @@ from hand_tracking import create_landmarker, detect_hands, draw_hands
 
 # Connects hand to people detected by YOLO #YOUONLYLIVEONCE!
 def get_hand_owner(wrist_pt, people):
-    wrist_x, wrist_y = wrist_pt
+    matches = [person for person in people if person.get("mask") is not None
+               and cv2.pointPolygonTest(person["mask"], wrist_pt, False) >= 0]
+    return matches[0]["track_id"] if len(matches) == 1 else None
 
-    for person in people:
-        x1, y1, x2, y2 = person["bbox"]
-        if x1 <= wrist_x <= x2 and y1 <= wrist_y <= y2:
-            return person["track_id"]
-    return None
 
 
 def draw_detections(frame, objects, hands):
@@ -45,6 +46,10 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
     zone_file = ZoneFile("config/zones.json")
     rules = ZoneRules()
     rules.set_zones(zone_file.refresh())
+    drink_rules = DrinkRules()
+    identities = PersonIdentities()
+    drink_identities = DrinkIdentities()
+    unknown_contacts = set()
     camera = cv2.VideoCapture(camera_index)
 
     if not camera.isOpened():
@@ -53,10 +58,12 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
 
     reader = CameraReader(camera, stop_event, frame_callback, draw_detections)
     hand_landmarker = None
+    face_landmarker = None
     try:
         reader.start()
         person_model = create_model()
         hand_landmarker = create_landmarker()
+        face_landmarker = create_face_landmarker()
         last_timestamp = 0
 
         frame_buffer = deque(maxlen=30)  # 30 frames
@@ -82,9 +89,15 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 for obj in objects
                 if obj["class_id"] == 0 and obj["track_id"] is not None
             ]
+            identities.update(frame, people)
+            drinks = [obj for obj in objects if obj["class_id"] in (39, 40, 41) and obj["track_id"] is not None]
+            drink_identities.update(frame, drinks)
+            bartender_ids = {p["track_id"] for p in people if bartender(p, rules.zones.get("bartender_zone"))}
+            hand_points = []
             timestamp = max(int(time.monotonic() * 1000), last_timestamp + 1)
             last_timestamp = timestamp
             hands = detect_hands(frame, hand_landmarker, timestamp)
+            faces = assign_faces(detect_faces(frame, face_landmarker, timestamp), people, frame.shape)
             reader.update_detections(objects, hands)
             frame = annotated_frame
             draw_hands(frame, hands)
@@ -99,7 +112,9 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 finger_y = int(hand[8].y * frame_height)
 
                 owner_id = get_hand_owner((wrist_x, wrist_y), people)
-                if owner_id is not None:
+                points = [(int(hand[i].x * frame_width), int(hand[i].y * frame_height)) for i in (4, 8, 12, 16, 20)]
+                hand_points.append((owner_id, points))
+                if owner_id is not None and owner_id not in bartender_ids:
                     event = rules.check(
                         track_id=owner_id, fingertip_point=(finger_x, finger_y)
                     )
@@ -118,6 +133,35 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                     )
 
                 cv2.circle(frame, (finger_x, finger_y), 6, (0, 0, 255), -1)
+
+            drink_contacts = contacts(hand_points, drinks)
+            visible = {p['track_id'] for p in people}
+            for drink in drinks:
+                drink_id = drink['track_id']
+                touching = drink_contacts.get(drink_id, set())
+                unknown_contact = None in touching or any(p['track_id'] in touching and p.get('identity_uncertain') for p in people)
+                touching.discard(None)
+                x1, y1, x2, y2 = drink['bbox']
+                point = ((x1 + x2) / 2, (y1 + y2) / 2)
+                attention = {p['track_id']: attention_for_drink(faces.get(p['track_id']), p, point, frame.shape[:2]) for p in people}
+                if drink.get('identity_uncertain'):
+                    event_types = ['drink_identity_unknown'] if drink_id not in unknown_contacts else []
+                    unknown_contacts.add(drink_id)
+                    # Avoid transferring a previous drink's ownership to an uncertain match.
+                    drink_rules.drinks.pop(drink_id, None)
+                else:
+                    event_types = drink_rules.update(drink_id, touching, bartender_ids, attention, visible)
+                if unknown_contact and drink_id not in unknown_contacts:
+                    event_types.append('contact_unknown')
+                    unknown_contacts.add(drink_id)
+                elif not unknown_contact and not drink.get('identity_uncertain'):
+                    unknown_contacts.discard(drink_id)
+                if any(p.get('identity_uncertain') for p in people):
+                    event_types = ['contact_unknown' if e == 'suspicious_contact' else e for e in event_types]
+                for event_type in set(event_types):
+                    event = {'event_type': event_type, 'zone': f'drink_{drink_id}',
+                             'track_id': next(iter(touching), 0), 'duration': 0.0}
+                    log_event(event, frame, frame_buffer, "data/events.db")
 
             # Draw the configured zones
             for zone_name, polygon in rules.zones.items():
@@ -142,6 +186,8 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
         try:
             if hand_landmarker is not None:
                 hand_landmarker.close()
+            if face_landmarker is not None:
+                face_landmarker.close()
         finally:
             reader.close()
             camera.release()

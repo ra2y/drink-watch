@@ -6,6 +6,8 @@ DWELL_THRESHOLD = 3.0
 
 def find_zone(point, zones):
     for zone_name, polygon in zones.items():
+        if zone_name == "bartender_zone":
+            continue
         result = cv2.pointPolygonTest(polygon, point, False)
 
         if result >= 0:
