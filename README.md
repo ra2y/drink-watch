@@ -28,3 +28,7 @@ python src/main.py --camera 0
 - [ ] Log events in SQLite and save snapshots or video clips
 - [ ] Build a Streamlit review dashboard
 - [ ] Test the full system and prepare the final demo and write-up
+
+## Edit zones
+
+Open the dashboard with `streamlit run dashboard/app.py`, start the camera under **Live camera and zones**, and select a zone. Click four corners in order, or drag existing corners to adjust them. Use **Clear selected zone** to redraw it and **Save zones** to apply both zones while monitoring continues. Moving the camera or changing its resolution may require recalibration.

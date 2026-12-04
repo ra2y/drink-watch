@@ -1,0 +1,37 @@
+<!doctype html>
+<html><head><style>
+body{font:14px sans-serif;margin:0;color:#333} canvas{display:block;max-width:100%;height:auto;touch-action:none;cursor:crosshair} button{margin:8px 8px 8px 0;padding:6px 12px} .selected{background:#1769aa;color:white} #message{margin:4px 0}
+</style></head><body>
+<div><button id="till">Till zone</button><button id="drink">Drink zone</button><button id="clear">Clear selected zone</button><button id="save">Save zones</button></div>
+<div id="message">Select a zone, click four corners in order, or drag a corner to edit it.</div>
+<canvas id="canvas"></canvas>
+<script>
+const canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
+let zones=null, selected='till_zone', dragging=null, image=new Image();
+const send=(type,extra={})=>window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*');
+function draw(){
+ if(!canvas.width)return;
+ ctx.clearRect(0,0,canvas.width,canvas.height); if(image.complete && image.naturalWidth)ctx.drawImage(image,0,0,canvas.width,canvas.height);
+ for(const [name,points] of Object.entries(zones||{})){
+  ctx.strokeStyle=name==='till_zone'?'#00e680':'#ffcf33'; ctx.fillStyle=ctx.strokeStyle; ctx.lineWidth=3;
+  ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); if(points.length===4)ctx.closePath();ctx.stroke();
+  points.forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.fill()});
+ }
+ document.getElementById('till').className=selected==='till_zone'?'selected':'';
+ document.getElementById('drink').className=selected==='drink_zone'?'selected':'';
+}
+window.addEventListener('message',e=>{if(e.data.type!=='streamlit:render')return; const a=e.data.args;
+ if(!zones)zones=a.zones;
+ if(a.width&&a.height&&(canvas.width!==a.width||canvas.height!==a.height)){canvas.width=a.width;canvas.height=a.height}
+ if(a.image){image.onload=()=>{draw();send('streamlit:setFrameHeight',{height:document.body.scrollHeight})};image.src='data:image/jpeg;base64,'+a.image}
+ draw();send('streamlit:setFrameHeight',{height:document.body.scrollHeight});
+});
+for(const [id,name] of [['till','till_zone'],['drink','drink_zone']])document.getElementById(id).onclick=()=>{selected=name;draw()};
+document.getElementById('clear').onclick=()=>{zones[selected]=[];draw()};
+document.getElementById('save').onclick=()=>{if(Object.values(zones).some(p=>p.length!==4)){document.getElementById('message').textContent='Each zone needs four corners.';return}send('streamlit:setComponentValue',{value:{zones,nonce:Date.now()}})};
+function position(e){const r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(canvas.width-1,Math.round((e.clientX-r.left)*canvas.width/r.width))),Math.max(0,Math.min(canvas.height-1,Math.round((e.clientY-r.top)*canvas.height/r.height)))]}
+canvas.onpointerdown=e=>{let p=position(e), points=zones[selected];let i=points.findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<15);if(i>=0){dragging=i;canvas.setPointerCapture(e.pointerId)}else if(points.length<4)points.push(p);draw()};
+canvas.onpointermove=e=>{if(dragging!==null){zones[selected][dragging]=position(e);draw()}};
+canvas.onpointerup=()=>{dragging=null};
+send('streamlit:componentReady',{apiVersion:1});send('streamlit:setFrameHeight',{height:100});
+</script></body></html>

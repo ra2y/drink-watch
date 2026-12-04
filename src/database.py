@@ -5,8 +5,8 @@ def initialize_database(database_path):
 
     with sqlite3.connect(database_path) as connection:
 
-        connection.execute("BEGIN IMMEDIATE")
         cursor = connection.cursor()
+        cursor.execute("BEGIN IMMEDIATE")
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS events (
@@ -18,14 +18,15 @@ def initialize_database(database_path):
                 duration REAL,
                 snapshot_path TEXT,
                 clip_path TEXT,
-                suspicious TINYINT NULL CHECK (suspicious IN (0, 1))
-
+                reviewed INTEGER DEFAULT 0
             )
         """)
 
         columns = {row[1] for row in cursor.execute("PRAGMA table_info(events)")}
-        if "suspicious" not in columns:
-            cursor.execute("ALTER TABLE events ADD COLUMN suspicious INTEGER CHECK (suspicious IN (0, 1))")
+        if "reviewed" not in columns:
+            cursor.execute("ALTER TABLE events ADD COLUMN reviewed INTEGER DEFAULT 0")
+            if "suspicious" in columns:
+                cursor.execute("UPDATE events SET reviewed = 1 WHERE suspicious IS NOT NULL")
 
         connection.commit()
 

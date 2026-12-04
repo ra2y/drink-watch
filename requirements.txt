@@ -44,7 +44,7 @@ ultralytics==8.4.215
 ultralytics-platform==0.1.111
 ultralytics-thop==2.2.5
 urllib3==2.8.0
-streamlit>=1.68,<2
+streamlit>=1.40,<2
 pandas
 
 watchdog==7.1.1
