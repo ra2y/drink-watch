@@ -30,6 +30,11 @@ class ZoneRules:
         self.entries = {}
         self.triggered = set()
 
+    def retain(self, observed):
+        for track_id in self.entries.keys() - observed:
+            self.entries.pop(track_id)
+            self.triggered.discard(track_id)
+
     def check(self, track_id, fingertip_point):
         now = time.monotonic()
         zone_name = find_zone(fingertip_point, self.zones)

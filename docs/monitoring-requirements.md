@@ -37,7 +37,7 @@ This document records the behavior agreed for the camera monitoring system. It d
 
 ## Current implementation limits
 
-- The current appearance matcher uses color histograms rather than a validated person reidentification model. A returning candidate is marked uncertain; matching similar people or drinks is not reliable, and uncertain drinks do not automatically regain their previous owner.
+- The current appearance matcher uses a pretrained person reidentification encoder with unvalidated thresholds. A returning candidate is marked uncertain; matching similar people or drinks is not reliable, and uncertain drinks do not automatically regain their previous owner. The encoder was designed for people, so drink matches are especially uncertain.
 - Attention is an uncalibrated estimate from facial landmarks, not a direct measurement of gaze or awareness. The current hand-to-drink rule uses image-space proximity, which cannot prove physical contact.
 - The live preview displays processed frames at the processing rate after model initialization. During initialization it displays the camera feed before detections are available.
 - The person, drink, attention, contact, and handoff behavior has not been validated against representative live bar footage. Alerts require human review; the system cannot guarantee that a drink is safe.

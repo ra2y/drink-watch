@@ -3,6 +3,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import cv2
+import imageio_ffmpeg
+import subprocess
 
 from event_store import insert_event
 
@@ -28,18 +30,18 @@ def log_event(event, frame, recent_frames, database_path):
 
         if recent_frames:
             height, width = recent_frames[0].shape[:2]
-            writer = cv2.VideoWriter(str(clip_file), cv2.VideoWriter.fourcc(*'mp4v'), 20, (width, height))
-            try:
-                if writer.isOpened():
-                    for image in recent_frames:
-                        writer.write(image)
-                    clip_path = clip_file
-                else:
-                    print('The video could not be opened for writing')
-            finally:
-                writer.release()
-            if clip_path is None:
+            result = subprocess.run(
+                [imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y',
+                 '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{width}x{height}', '-r', '20',
+                 '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+                 '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart', str(clip_file)],
+                input=b''.join(image.tobytes() for image in recent_frames), capture_output=True,
+            )
+            if result.returncode == 0:
+                clip_path = clip_file
+            else:
                 clip_file.unlink(missing_ok=True)
+                print('The video could not be encoded')
 
         event_id = insert_event(database_path, (
             label, event['event_type'], event['zone'], event['track_id'], event['duration'],

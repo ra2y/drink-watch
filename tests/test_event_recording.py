@@ -28,6 +28,23 @@ class EventRecordingTests(unittest.TestCase):
             self.assertEqual(len(set(paths)), 2)
             self.assertTrue(all(path.is_file() for path in paths))
 
+    def test_recorded_clip_is_h264_and_decodable(self):
+        import imageio_ffmpeg
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / 'events.db'
+            initialize_database(database)
+            event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
+            frames = [np.full((16, 16, 3), 100, dtype=np.uint8) for _ in range(3)]
+            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root):
+                log_event(event, frames[0], frames, database)
+            with sqlite3.connect(database) as conn:
+                clip = conn.execute('SELECT clip_path FROM events').fetchone()[0]
+            result = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-i', clip, '-f', 'null', '-'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('h264', result.stderr.lower())
+
     def test_failed_database_write_removes_new_media(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

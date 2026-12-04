@@ -103,6 +103,8 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
             ]
             identities.update(frame, people)
             drinks = [obj for obj in objects if obj["class_id"] in (39, 40, 41) and obj["track_id"] is not None]
+            if drink_identities.encoder is None and identities.encoder is not None:
+                drink_identities.encoder = identities.encoder
             drink_identities.update(frame, drinks)
             bartender_ids = {p["track_id"] for p in people if bartender(p, rules.zones.get("bartender_zone"))}
             hand_points = []
@@ -115,7 +117,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
             for person_id in identities.unreviewed_uncertain(people):
                 log_event({'event_type': 'identity_unknown', 'zone': f'person_{person_id}',
                            'track_id': person_id, 'duration': 0.0}, frame, frame_buffer, "data/events.db")
-            for face in faces.values():
+            for face, pose in faces.values():
                 for index in (1, 33, 263):
                     cv2.circle(frame, (int(face[index].x * frame_width), int(face[index].y * frame_height)), 3, (255, 255, 0), -1)
 
@@ -151,6 +153,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
 
                 cv2.circle(frame, (finger_x, finger_y), 6, (0, 0, 255), -1)
 
+            rules.retain({person_id for person_id, _ in hand_points if person_id is not None and person_id not in bartender_ids})
             drink_contacts = contacts(hand_points, drinks)
             visible = {p['track_id'] for p in people}
             for drink in drinks:
@@ -162,7 +165,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 touching -= uncertain_people
                 x1, y1, x2, y2 = drink['bbox']
                 point = ((x1 + x2) / 2, (y1 + y2) / 2)
-                attention = {p['track_id']: attention_for_drink(faces.get(p['track_id']), p, point, frame.shape[:2]) for p in people}
+                attention = {p['track_id']: attention_for_drink(faces[p['track_id']][0], p, point, frame.shape[:2], faces[p['track_id']][1]) if p['track_id'] in faces and faces[p['track_id']][1] is not None else None for p in people}
                 event_types = []
                 # Never inherit ownership from a visually ambiguous match.
                 if drink.get('identity_uncertain') and drink_id not in reset_drinks:
@@ -185,6 +188,11 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                     event = {'event_type': event_type, 'zone': f'drink_{drink_id}',
                              'track_id': next(iter(touching)) if len(touching) == 1 else 0, 'duration': 0.0}
                     log_event(event, frame, frame_buffer, "data/events.db")
+
+            for drink_id in drink_rules.missing({drink['track_id'] for drink in drinks}):
+                event = {'event_type': 'ownership_unknown', 'zone': f'drink_{drink_id}',
+                         'track_id': 0, 'duration': 0.0}
+                log_event(event, frame, frame_buffer, "data/events.db")
 
             suspicious_ids = set(rules.triggered)
             for state in drink_rules.drinks.values():

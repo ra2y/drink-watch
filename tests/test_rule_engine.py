@@ -23,6 +23,16 @@ class ZoneRuleTests(unittest.TestCase):
             self.assertIsNone(first.check(7, (5, 5)))
             self.assertIsNotNone(first.check(7, (5, 5)))
 
+    def test_missing_hand_clears_active_zone_alert(self):
+        rules = ZoneRules()
+        rules.set_zones({'till_zone': np.array([[0, 0], [10, 0], [10, 10], [0, 10]], dtype=np.int32)})
+        with patch('rule_engine.time.monotonic', side_effect=[0, 4]):
+            rules.check(7, (5, 5))
+            rules.check(7, (5, 5))
+        self.assertIn(7, rules.triggered)
+        rules.retain(set())
+        self.assertNotIn(7, rules.triggered)
+
     def test_moving_to_another_zone_restarts_timer(self):
         zones = {
             'till_zone': np.array([[0, 0], [10, 0], [10, 10], [0, 10]], dtype=np.int32),

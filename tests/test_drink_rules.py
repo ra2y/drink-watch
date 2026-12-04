@@ -16,11 +16,25 @@ class DrinkRuleTests(unittest.TestCase):
         self.assertEqual(rules.update(1, {3}, set(), {2: True}, {2, 3}), [])
         self.assertEqual(rules.drinks[1]['owner'], 3)
 
-    def test_handoff_completes_when_bartender_leaves_view(self):
+    def test_missing_drink_clears_pending_handoff_and_active_alerts(self):
         rules = DrinkRules()
         rules.update(1, {1, 2}, {1}, {}, {1, 2})
-        self.assertEqual(rules.update(1, {2}, set(), {}, {2}), [])
-        self.assertEqual(rules.drinks[1]['owner'], 2)
+        self.assertEqual(rules.missing(set()), [1])
+        self.assertIsNone(rules.drinks[1]['owner'])
+        self.assertIsNone(rules.drinks[1]['handoff'])
+        self.assertEqual(rules.missing(set()), [])
+        rules.update(2, {1, 2}, {1}, {}, {1, 2})
+        rules.update(2, {2}, {1}, {}, {1, 2})
+        rules.update(2, {3}, set(), {}, {3})
+        rules.missing(set())
+        self.assertEqual(rules.drinks[2]['owner'], 2)
+        self.assertEqual(rules.drinks[2]['alerts'], {})
+
+    def test_handoff_is_unknown_when_bartender_leaves_view(self):
+        rules = DrinkRules()
+        rules.update(1, {1, 2}, {1}, {}, {1, 2})
+        self.assertIn('ownership_unknown', rules.update(1, {2}, set(), {}, {2}))
+        self.assertIsNone(rules.drinks[1]['owner'])
 
     def test_owner_looks_away_during_contact(self):
         rules = DrinkRules()

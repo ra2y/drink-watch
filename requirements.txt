@@ -54,3 +54,6 @@ watchdog==7.1.1
 imageio-ffmpeg>=0.8,<1
 
 aiortc>=1.17,<2
+
+onnxruntime>=1.17,<2
+onnx>=1.14,<2

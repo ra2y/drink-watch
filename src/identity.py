@@ -1,10 +1,10 @@
 """Conservative, session-only appearance matching for returning people."""
-import cv2
 import numpy as np
 
 
 class PersonIdentities:
-    def __init__(self):
+    def __init__(self, encoder=None):
+        self.encoder = encoder
         self.tracks = {}
         self.gallery = {}
         self.classes = {}
@@ -15,25 +15,30 @@ class PersonIdentities:
 
     def update(self, frame, people):
         self.frame_number += 1
+        if people and self.encoder is None:
+            from ultralytics.trackers.utils.reid import ReID
+            self.encoder = ReID('models/yolo26n-reid.onnx')
+        boxes = np.array([[(p['bbox'][0] + p['bbox'][2]) / 2,
+                           (p['bbox'][1] + p['bbox'][3]) / 2,
+                           p['bbox'][2] - p['bbox'][0], p['bbox'][3] - p['bbox'][1]]
+                          for p in people], dtype=np.float32)
+        features = self.encoder(frame, boxes) if people else []
         active = {p['track_id'] for p in people}
         candidates = {identity for track, identity in self.tracks.items() if track not in active}
         used = {self.tracks[t] for t in active if t in self.tracks}
-        for person in people:
+        for person, feature in zip(people, features):
             track = person['track_id']
-            x1, y1, x2, y2 = map(int, person['bbox'])
-            crop = frame[max(0, y1):min(frame.shape[0], y2), max(0, x1):min(frame.shape[1], x2)]
-            feature = None
-            if crop.size:
-                hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-                feature = cv2.calcHist([hsv], [0, 1], None, [24, 16], [0, 180, 0, 256])
-                cv2.normalize(feature, feature)
+            if feature is not None:
+                feature = np.asarray(feature, dtype=np.float32).reshape(-1)
+                norm = np.linalg.norm(feature)
+                feature = feature / norm if norm > 1e-12 else None
             identity = self.tracks.get(track)
             uncertain = False
             if identity is None:
-                scores = sorted(((cv2.compareHist(feature, self.gallery[i], cv2.HISTCMP_BHATTACHARYYA), i)
+                scores = sorted(((1.0 - float(np.dot(feature, self.gallery[i])), i)
                                  for i in candidates - used if feature is not None and i in self.gallery
                                  and self.classes.get(i) == person.get('class_id')))
-                # shortcut: colour histograms cannot reliably distinguish similar clothes; upgrade to a trained ReID encoder after validation.
+                # shortcut: embedding thresholds are uncalibrated; validate on representative footage.
                 if scores and scores[0][0] < 0.18 and (len(scores) == 1 or scores[1][0] - scores[0][0] > 0.15):
                     identity = scores[0][1]
                     uncertain = True

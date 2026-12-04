@@ -5,6 +5,17 @@ class DrinkRules:
     def __init__(self):
         self.drinks = {}
 
+    def missing(self, visible_drinks):
+        unknown = []
+        for drink_id, state in self.drinks.items():
+            if drink_id not in visible_drinks:
+                if state['handoff'] is not None:
+                    state['owner'] = None
+                    state['handoff'] = None
+                    unknown.append(drink_id)
+                state['alerts'] = {}
+        return unknown
+
     def update(self, drink_id, contacts, bartenders, attention, visible_people,
                uncertain_people=(), ambiguous=False):
         state = self.drinks.setdefault(
@@ -26,11 +37,11 @@ class DrinkRules:
                 events.append('ownership_unknown')
 
         handoff = state['handoff']
-        if ambiguous and handoff:
+        if handoff and (ambiguous or handoff[0] not in visible_people):
             clear_owner()
         elif handoff:
             giver, recipient, giver_is_bartender = handoff
-            giver_ok = giver_is_bartender or giver not in visible_people or attention.get(giver) is True
+            giver_ok = giver_is_bartender or attention.get(giver) is True
             if not giver_is_bartender and giver in contacts and attention.get(giver) is not True:
                 state['handoff'] = None
             elif contacts == {giver, recipient}:
