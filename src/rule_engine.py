@@ -29,11 +29,30 @@ class ZoneRules:
     def reset(self):
         self.entries = {}
         self.triggered = set()
+        self.missing_hands = {}
 
-    def retain(self, observed):
+    def retain(self, observed, observed_hands=None):
         for track_id in self.entries.keys() - observed:
             self.entries.pop(track_id)
             self.triggered.discard(track_id)
+            self.missing_hands.pop(track_id, None)
+        if observed_hands is not None:
+            for track_id in observed_hands:
+                self.missing_hands.pop(track_id, None)
+            for track_id in list(self.entries.keys() - observed_hands):
+                if track_id not in self.triggered:
+                    self.entries.pop(track_id)
+                else:
+                    now = time.monotonic()
+                    # shortcut: brief missing hands are detector flicker; calibrate on camera footage.
+                    if now - self.missing_hands.setdefault(track_id, now) > 1:
+                        self.entries.pop(track_id)
+                        self.triggered.discard(track_id)
+                        self.missing_hands.pop(track_id)
+
+    def check_hands(self, track_id, points):
+        point = next((point for point in points if find_zone(point, self.zones) is not None), points[0])
+        return self.check(track_id, point)
 
     def check(self, track_id, fingertip_point):
         now = time.monotonic()

@@ -9,7 +9,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from database import initialize_database
-from event_logger import log_event
+from event_logger import log_event, attach_clip
 
 
 class EventRecordingTests(unittest.TestCase):
@@ -44,6 +44,21 @@ class EventRecordingTests(unittest.TestCase):
             result = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-i', clip, '-f', 'null', '-'], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('h264', result.stderr.lower())
+
+    def test_clip_is_attached_to_existing_event(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / 'events.db'
+            initialize_database(database)
+            event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
+            frame = np.zeros((16, 16, 3), dtype=np.uint8)
+            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root):
+                event_id = log_event(event, frame, [], database)
+                attach_clip(event_id, [frame] * 3, database)
+            with sqlite3.connect(database) as conn:
+                rows = conn.execute('SELECT clip_path FROM events').fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertTrue(Path(rows[0][0]).is_file())
 
     def test_encoder_failure_keeps_snapshot_and_event(self):
         with tempfile.TemporaryDirectory() as directory:

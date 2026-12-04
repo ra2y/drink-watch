@@ -11,8 +11,8 @@ from observations import bartender, contacts
 from preview_state import drink_overlay, person_color
 from zones import ZoneFile
 from live_monitor import CameraReader
-from event_logger import log_event
-from collections import deque
+from event_logger import log_event, attach_clip
+from clip_recorder import ClipRecorder
 from database import initialize_database
 from pathlib import Path
 from detection import create_model, detect_objects
@@ -60,14 +60,17 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
     identities = PersonIdentities()
     drink_identities = DrinkIdentities()
     unknown_contacts = set()
-    reset_drinks = set()
     camera = cv2.VideoCapture(camera_index)
 
     if not camera.isOpened():
         camera.release()
         raise SystemExit(f"DA CAM IS NOT ON! Camera Index: {camera_index}.")
 
-    reader = CameraReader(camera, stop_event, frame_callback, draw_detections)
+    recorder = ClipRecorder(
+        lambda event_id, frame, frames: attach_clip(event_id, frames, db_directory),
+        lambda event, frame: log_event(event, frame, [], db_directory),
+    )
+    reader = CameraReader(camera, stop_event, frame_callback, draw_detections, recorder)
     hand_landmarker = None
     face_landmarker = None
     try:
@@ -78,7 +81,6 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
         reader.processing = True
         last_timestamp = 0
 
-        frame_buffer = deque(maxlen=30)  # 30 frames
 
         while stop_event is None or not stop_event.is_set():
             zones = zone_file.refresh()
@@ -90,9 +92,8 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                     break
                 continue
 
-            # add frame to deque
-            frame_buffer.append(frame.copy())
 
+            recorder.reserve(reader.frame_time)
             frame_height, frame_width = frame.shape[:2]
 
             objects, _ = detect_objects(frame, person_model)
@@ -101,15 +102,12 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 for obj in objects
                 if obj["class_id"] == 0 and obj["track_id"] is not None
             ]
-            if identities.encoder is None and drink_identities.encoder is not None:
-                identities.encoder = drink_identities.encoder
             identities.update(frame, people)
             drinks = [obj for obj in objects if obj["class_id"] in (39, 40, 41) and obj["track_id"] is not None]
-            if drink_identities.encoder is None and identities.encoder is not None:
-                drink_identities.encoder = identities.encoder
             drink_identities.update(frame, drinks)
             bartender_ids = {p["track_id"] for p in people if bartender(p, rules.zones.get("bartender_zone"))}
             hand_points = []
+            zone_hands = {}
             timestamp = max(int(time.monotonic() * 1000), last_timestamp + 1)
             last_timestamp = timestamp
             hands = detect_hands(frame, hand_landmarker, timestamp)
@@ -117,8 +115,8 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
             for drink in drinks:
                 drink['status'] = 'ID unknown' if drink.get('identity_uncertain') else ''
             for person_id in identities.unreviewed_uncertain(people):
-                log_event({'event_type': 'identity_unknown', 'zone': f'person_{person_id}',
-                           'track_id': person_id, 'duration': 0.0}, frame, frame_buffer, "data/events.db")
+                recorder.record({'event_type': 'identity_unknown', 'zone': f'person_{person_id}',
+                                 'track_id': person_id, 'duration': 0.0}, frame, reader.frame_time)
             for face, pose in faces.values():
                 for index in (1, 33, 263):
                     cv2.circle(frame, (int(face[index].x * frame_width), int(face[index].y * frame_height)), 3, (255, 255, 0), -1)
@@ -136,12 +134,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 points = [(int(hand[i].x * frame_width), int(hand[i].y * frame_height)) for i in (4, 8, 12, 16, 20)]
                 hand_points.append((owner_id, points))
                 if owner_id is not None and owner_id not in bartender_ids:
-                    event = rules.check(
-                        track_id=owner_id, fingertip_point=(finger_x, finger_y)
-                    )
-                    if event is not None:
-                        print("EVENT:", event)
-                        log_event(event, frame, frame_buffer, "data/events.db")
+                    zone_hands.setdefault(owner_id, []).append((finger_x, finger_y))
 
                     cv2.putText(
                         frame,
@@ -155,7 +148,11 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
 
                 cv2.circle(frame, (finger_x, finger_y), 6, (0, 0, 255), -1)
 
-            rules.retain({person_id for person_id, _ in hand_points if person_id is not None and person_id not in bartender_ids})
+            for person_id, points in zone_hands.items():
+                event = rules.check_hands(person_id, points)
+                if event is not None:
+                    recorder.record(event, frame, reader.frame_time)
+            rules.retain({p['track_id'] for p in people if p['track_id'] not in bartender_ids}, set(zone_hands))
             drink_contacts = contacts(hand_points, drinks)
             visible = {p['track_id'] for p in people}
             for drink in drinks:
@@ -170,10 +167,9 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 attention = {p['track_id']: attention_for_drink(faces[p['track_id']][0], p, point, frame.shape[:2], faces[p['track_id']][1]) if p['track_id'] in faces and faces[p['track_id']][1] is not None else None for p in people}
                 event_types = []
                 # Never inherit ownership from a visually ambiguous match.
-                if drink.get('identity_uncertain') and drink_id not in reset_drinks:
+                if drink.get('identity_uncertain') and drink.get('identity_new_track'):
                     event_types.append('drink_identity_unknown')
                     drink_rules.drinks.pop(drink_id, None)
-                    reset_drinks.add(drink_id)
                 event_types.extend(drink_rules.update(
                     drink_id, touching, bartender_ids, attention, visible, uncertain_people, unknown_contact))
                 if unknown_contact and drink_id not in unknown_contacts:
@@ -189,12 +185,12 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 for event_type in set(event_types):
                     event = {'event_type': event_type, 'zone': f'drink_{drink_id}',
                              'track_id': next(iter(touching)) if len(touching) == 1 else 0, 'duration': 0.0}
-                    log_event(event, frame, frame_buffer, "data/events.db")
+                    recorder.record(event, frame, reader.frame_time)
 
             for drink_id in drink_rules.missing({drink['track_id'] for drink in drinks}):
                 event = {'event_type': 'ownership_unknown', 'zone': f'drink_{drink_id}',
                          'track_id': 0, 'duration': 0.0}
-                log_event(event, frame, frame_buffer, "data/events.db")
+                recorder.record(event, frame, reader.frame_time)
 
             suspicious_ids = set(rules.triggered)
             for state in drink_rules.drinks.values():
@@ -228,6 +224,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                     2,
                 )
 
+            recorder.release()
             if frame_callback is not None:
                 frame_callback(frame)
             else:
@@ -242,9 +239,12 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 face_landmarker.close()
         finally:
             reader.close()
-            camera.release()
-            if frame_callback is None:
-                cv2.destroyAllWindows()
+            try:
+                recorder.close()
+            finally:
+                camera.release()
+                if frame_callback is None:
+                    cv2.destroyAllWindows()
 
 
 

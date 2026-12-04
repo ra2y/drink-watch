@@ -1,4 +1,5 @@
 """Maintain drink ownership from observed contacts and attention estimates."""
+import time
 
 
 class DrinkRules:
@@ -19,7 +20,8 @@ class DrinkRules:
     def update(self, drink_id, contacts, bartenders, attention, visible_people,
                uncertain_people=(), ambiguous=False):
         state = self.drinks.setdefault(
-            drink_id, {'owner': None, 'handoff': None, 'alerts': {}})
+            drink_id, {'owner': None, 'handoff': None, 'alerts': {}, 'recent_alerts': {}})
+        now = time.monotonic()
         contacts = set(contacts) - set(uncertain_people)
         bartenders, visible_people = set(bartenders), set(visible_people)
         uncertain_people = set(uncertain_people)
@@ -81,7 +83,11 @@ class DrinkRules:
             else:
                 continue
             alerts[person] = kind
-            if state['alerts'].get(person) != kind and kind not in events:
+            key = (person, kind)
+            # shortcut: a one-second contact gap is treated as detector flicker; calibrate with footage.
+            last_seen = state['recent_alerts'].get(key)
+            if state['alerts'].get(person) != kind and (last_seen is None or now - last_seen > 1.0) and kind not in events:
                 events.append(kind)
+            state['recent_alerts'][key] = now
         state['alerts'] = alerts
         return events

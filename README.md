@@ -35,6 +35,8 @@ Open the dashboard with `streamlit run dashboard/app.py`, start the camera under
 
 The dashboard streams the live preview over WebRTC. Install updated dependencies with `python -m pip install -r requirements.txt` and restart Streamlit after updating. The current connection uses direct network candidates; browser and server must be able to reach each other over UDP.
 
-The drink monitoring integration is experimental. Person and drink reidentification use a pretrained appearance encoder with unvalidated thresholds; it was designed for people, so drink matches are especially uncertain. Attention uses an approximate face-orientation estimate. The face landmarker model is downloaded on first use. Review alerts manually.
+The drink monitoring integration is experimental. Person reidentification uses a pretrained person encoder; drink reidentification uses embeddings from the installed object segmentation model. Both have unvalidated thresholds, and drink candidates are always uncertain. Attention uses an approximate face-orientation estimate. The face landmarker model is downloaded on first use. Review alerts manually.
 
 See [monitoring requirements](docs/monitoring-requirements.md) for the agreed behavior and current limitations.
+
+Incident clips use a 5 fps camera buffer and include up to 10 seconds before the alert and 5 seconds after it. A clip is shorter when monitoring has just started or stops before the post-alert window ends. The event and snapshot are saved immediately; the clip is attached when recording and encoding finish. A camera interruption can leave the clip incomplete. The clip window is anchored to the capture time of the frame that triggered the alert. Slow inference, camera interruptions, or insufficient buffered history can shorten it.

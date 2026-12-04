@@ -16,6 +16,18 @@ class DrinkRuleTests(unittest.TestCase):
         self.assertEqual(rules.update(1, {3}, set(), {2: True}, {2, 3}), [])
         self.assertEqual(rules.drinks[1]['owner'], 3)
 
+    def test_brief_contact_dropout_does_not_repeat_suspicious_event(self):
+        from unittest.mock import patch
+        rules = DrinkRules()
+        with patch('drink_rules.time.monotonic', side_effect=[0, 0, 1, 1.2, 1.4, 4, 5.5]):
+            rules.update(1, {1, 2}, {1}, {}, {1, 2})
+            rules.update(1, {2}, {1}, {}, {1, 2})
+            self.assertEqual(rules.update(1, {3}, set(), {}, {3}), ['suspicious_contact'])
+            rules.update(1, set(), set(), {}, {3})
+            self.assertEqual(rules.update(1, {3}, set(), {}, {3}), [])
+            rules.update(1, set(), set(), {}, {3})
+            self.assertEqual(rules.update(1, {3}, set(), {}, {3}), ['suspicious_contact'])
+
     def test_missing_drink_clears_pending_handoff_and_active_alerts(self):
         rules = DrinkRules()
         rules.update(1, {1, 2}, {1}, {}, {1, 2})

@@ -22,3 +22,8 @@ def read_events(database_path):
 def mark_reviewed(database_path, event_id):
     with closing(sqlite3.connect(Path(database_path).resolve().as_uri() + '?mode=rw', uri=True)) as connection, connection:
         connection.execute('UPDATE events SET reviewed = 1 WHERE id = ?', (int(event_id),))
+
+
+def update_clip(database_path, event_id, clip_path):
+    with closing(get_connection(database_path)) as connection, connection:
+        connection.execute('UPDATE events SET clip_path = ? WHERE id = ?', (clip_path, event_id))

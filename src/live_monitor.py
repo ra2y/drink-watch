@@ -38,14 +38,17 @@ class LiveMonitor:
 
 
 class CameraReader:
-    def __init__(self, camera, stop_event, frame_callback, draw_detections):
+    def __init__(self, camera, stop_event, frame_callback, draw_detections, recorder=None):
         self.camera = camera
+        self.recorder = recorder
         self.stop_event = stop_event
         self.frame_callback = frame_callback
         self.draw_detections = draw_detections
         self.ready = threading.Condition()
         self.stopped = threading.Event()
         self.frame = None
+        self.capture_time = None
+        self.frame_time = None
         self.processing = False
         self.error = None
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -69,10 +72,14 @@ class CameraReader:
                         self.error = 'Could not read a frame from the camera.'
                     break
                 received = True
+                captured_at = time.monotonic()
+                if self.recorder is not None:
+                    self.recorder.add_frame(frame, captured_at)
                 if self.frame_callback is not None and not self.processing:
                     self.frame_callback(frame)
                 with self.ready:
                     self.frame = frame
+                    self.capture_time = captured_at
                     self.ready.notify()
         except Exception as error:
             self.error = f'Camera preview failed: {error}'
@@ -87,6 +94,7 @@ class CameraReader:
             if self.frame is None and self.error:
                 raise RuntimeError(self.error)
             frame, self.frame = self.frame, None
+            self.frame_time = self.capture_time
             return frame
 
     def close(self):
