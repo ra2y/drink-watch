@@ -23,7 +23,8 @@ def detect_objects(frame, model):
             track_id = int(box.id) if box.id is not None else None
             # print(name, confidence, track_id, (x1, y1, x2, y2))
             objects.append(
-                {"bbox": (x1, y1, x2, y2), "track_id": track_id, "class_id": class_id}
+                {"bbox": (x1, y1, x2, y2), "track_id": track_id, "class_id": class_id,
+                 "name": name, "confidence": confidence}
             )
 
     return objects, result.plot()

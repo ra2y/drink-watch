@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from datetime import datetime
+from uuid import uuid4
 
 import cv2
 
@@ -18,7 +19,7 @@ def log_event(event, frame, recent_frames, database_path):
     label = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     # looks like till_intrusion_20261202103032
-    event_name = event["event_type"] + "_" + label
+    event_name = event["event_type"] + "_" + label + "_" + uuid4().hex
 
     snapshot_path = snapshot_directory / (event_name + ".jpg")
     clip_path = clip_directory / (event_name + ".mp4")

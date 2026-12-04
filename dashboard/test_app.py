@@ -12,13 +12,28 @@ from src.database import initialize_database
 
 
 class DashboardTest(unittest.TestCase):
+    def test_live_view_accepts_a_cached_monitor_without_frame_time(self):
+        source = """
+import threading
+from types import SimpleNamespace
+from unittest.mock import patch
+import numpy as np
+from dashboard import app
+monitor = SimpleNamespace(thread=SimpleNamespace(is_alive=lambda: True), frame=np.zeros((4, 4, 3), dtype=np.uint8), error=None, stop_event=threading.Event())
+with patch.object(app, 'live_monitor', return_value=monitor), patch.object(app, 'camera_names', return_value={}):
+    app.live_view()
+"""
+        ui = AppTest.from_string(source, default_timeout=60).run()
+        self.assertFalse(ui.exception)
+
     def test_legacy_database_can_be_reviewed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "dashboard").mkdir()
             (root / "data").mkdir()
             (root / "src").mkdir()
-            (root / "src/database.py").write_bytes(Path("src/database.py").read_bytes())
+            for name in ("database.py", "zones.py", "live_monitor.py"):
+                (root / "src" / name).write_bytes((Path("src") / name).read_bytes())
             app = root / "dashboard/app.py"
             app.write_bytes(Path(__file__).with_name("app.py").read_bytes())
             db = root / "data/events.db"
@@ -28,10 +43,10 @@ class DashboardTest(unittest.TestCase):
                 conn.execute("INSERT INTO events VALUES (2, '20261202_005532', 'intrusion', 'till', 4, 2, NULL, NULL, 0)")
             ui = AppTest.from_file(str(app), default_timeout=60).run()
             self.assertFalse(ui.exception)
-            self.assertEqual(ui.metric[1].value, "1")
+            self.assertTrue(any("2 events · 1 awaiting review" in c.value for c in ui.caption))
             with sqlite3.connect(db) as conn:
                 self.assertEqual(conn.execute("SELECT reviewed, suspicious FROM events WHERE id = 2").fetchone(), (1, 0))
-            ui.button[-1].click().run()
+            next(b for b in ui.button if b.label == "Mark reviewed").click().run()
             self.assertFalse(ui.exception)
             with sqlite3.connect(db) as conn:
                 self.assertEqual(conn.execute("SELECT reviewed FROM events WHERE id = 1").fetchone(), (1,))
@@ -45,7 +60,8 @@ class DashboardTest(unittest.TestCase):
             app.write_bytes(Path(__file__).with_name("app.py").read_bytes())
             (root / "data").mkdir()
             (root / "src").mkdir()
-            (root / "src/database.py").write_bytes(Path("src/database.py").read_bytes())
+            for name in ("database.py", "zones.py", "live_monitor.py"):
+                (root / "src" / name).write_bytes((Path("src") / name).read_bytes())
             db = root / "data/events.db"
             ui = AppTest.from_file(str(app), default_timeout=60).run()
             self.assertTrue(ui.info)
@@ -60,13 +76,14 @@ class DashboardTest(unittest.TestCase):
                 conn.commit()
                 conn.execute("UPDATE events SET clip_path = ? WHERE id = 1", ("data/clip.mp4",))
                 conn.commit()
-                ui.run().selectbox[0].select("drink").run()
+                ui.run()
+                next(x for x in ui.selectbox if x.label == "Event type").select("drink").run()
                 self.assertEqual(len(ui.get("video")), 1)
-                ui.selectbox[0].select("till").run()
+                next(x for x in ui.selectbox if x.label == "Event type").select("till").run()
                 self.assertEqual(len(ui.get("video")), 0)
                 self.assertTrue(any(c.value == "Video unavailable" for c in ui.caption))
-                ui.selectbox[0].select("drink").run()
-                ui.button[-1].click().run()
+                next(x for x in ui.selectbox if x.label == "Event type").select("drink").run()
+                next(b for b in ui.button if b.label == "Mark reviewed").click().run()
                 self.assertFalse(ui.exception)
-                self.assertTrue(ui.button[-1].disabled)
+                self.assertTrue(next(b for b in ui.button if b.label == "Reviewed").disabled)
                 self.assertEqual(conn.execute("SELECT reviewed FROM events ORDER BY id").fetchall(), [(1,), (0,)])

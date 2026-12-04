@@ -1,17 +1,33 @@
 <!doctype html>
 <html><head><style>
-body{font:14px sans-serif;margin:0;color:#333} canvas{display:block;max-width:100%;height:auto;touch-action:none;cursor:crosshair} button{margin:8px 8px 8px 0;padding:6px 12px} .selected{background:#1769aa;color:white} #message{margin:4px 0}
+body{font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;color:#262730}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 6px}
+canvas{display:block;max-width:100%;height:auto;touch-action:none;cursor:crosshair;border-radius:10px;background:#111}
+ .preview{position:relative}
+#fullscreen{position:absolute;right:8px;top:8px;background:rgba(0,0,0,.7);border:0;color:white}
+canvas:fullscreen{width:100vw;height:100vh;max-width:none;object-fit:contain;border-radius:0}
+button{font:inherit;padding:5px 8px;border:1px solid #d4d7dc;border-radius:7px;background:#fff;color:#262730;cursor:pointer}
+button:hover{border-color:#1769aa;color:#1769aa} button:focus-visible{outline:2px solid #1769aa;outline-offset:2px}
+button.selected{background:#1769aa;border-color:#1769aa;color:#fff} #save{background:#1769aa;border-color:#1769aa;color:#fff}
+#message{color:#626875;margin:0 0 10px;line-height:1.4}
 </style></head><body>
-<div><button id="till">Till zone</button><button id="drink">Drink zone</button><button id="clear">Clear selected zone</button><button id="save">Save zones</button></div>
-<div id="message">Select a zone, click four corners in order, or drag a corner to edit it.</div>
-<canvas id="canvas"></canvas>
+<div class="preview"><canvas id="canvas"></canvas><button id="fullscreen" aria-label="Fullscreen live video">⛶ Fullscreen</button></div>
+<div class="toolbar"><button id="till">Till zone</button><button id="drink">Drink zone</button><button id="clear">Clear selected zone</button><button id="save">Save zones</button></div>
+<div id="message">Click four corners or drag them to edit.</div>
 <script>
 const canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
-let zones=null, selected='till_zone', dragging=null, image=new Image();
+let zones=null, selected='till_zone', dragging=null, image=null, pendingFrame=null, loading=false;
+function loadFrame(){
+ if(loading || !pendingFrame)return;
+ loading=true; const next=new Image(); const frame=pendingFrame; pendingFrame=null;
+ next.onload=()=>{image=next;loading=false;draw();loadFrame()};
+ next.onerror=()=>{loading=false;loadFrame()};
+ next.src='data:image/jpeg;base64,'+frame;
+}
 const send=(type,extra={})=>window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*');
 function draw(){
  if(!canvas.width)return;
- ctx.clearRect(0,0,canvas.width,canvas.height); if(image.complete && image.naturalWidth)ctx.drawImage(image,0,0,canvas.width,canvas.height);
+ ctx.clearRect(0,0,canvas.width,canvas.height); if(image)ctx.drawImage(image,0,0,canvas.width,canvas.height);
  for(const [name,points] of Object.entries(zones||{})){
   ctx.strokeStyle=name==='till_zone'?'#00e680':'#ffcf33'; ctx.fillStyle=ctx.strokeStyle; ctx.lineWidth=3;
   ctx.beginPath(); points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); if(points.length===4)ctx.closePath();ctx.stroke();
@@ -23,13 +39,14 @@ function draw(){
 window.addEventListener('message',e=>{if(e.data.type!=='streamlit:render')return; const a=e.data.args;
  if(!zones)zones=a.zones;
  if(a.width&&a.height&&(canvas.width!==a.width||canvas.height!==a.height)){canvas.width=a.width;canvas.height=a.height}
- if(a.image){image.onload=()=>{draw();send('streamlit:setFrameHeight',{height:document.body.scrollHeight})};image.src='data:image/jpeg;base64,'+a.image}
+ if(a.image){pendingFrame=a.image;loadFrame()}
  draw();send('streamlit:setFrameHeight',{height:document.body.scrollHeight});
 });
 for(const [id,name] of [['till','till_zone'],['drink','drink_zone']])document.getElementById(id).onclick=()=>{selected=name;draw()};
+document.getElementById('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await canvas.requestFullscreen()}catch{document.getElementById('message').textContent='Fullscreen is unavailable in this browser.'}};
 document.getElementById('clear').onclick=()=>{zones[selected]=[];draw()};
 document.getElementById('save').onclick=()=>{if(Object.values(zones).some(p=>p.length!==4)){document.getElementById('message').textContent='Each zone needs four corners.';return}send('streamlit:setComponentValue',{value:{zones,nonce:Date.now()}})};
-function position(e){const r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(canvas.width-1,Math.round((e.clientX-r.left)*canvas.width/r.width))),Math.max(0,Math.min(canvas.height-1,Math.round((e.clientY-r.top)*canvas.height/r.height)))]}
+function position(e){const r=canvas.getBoundingClientRect(), scale=Math.min(r.width/canvas.width,r.height/canvas.height), width=canvas.width*scale, height=canvas.height*scale;return [Math.max(0,Math.min(canvas.width-1,Math.round((e.clientX-r.left-(r.width-width)/2)/scale))),Math.max(0,Math.min(canvas.height-1,Math.round((e.clientY-r.top-(r.height-height)/2)/scale)))]}
 canvas.onpointerdown=e=>{let p=position(e), points=zones[selected];let i=points.findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<15);if(i>=0){dragging=i;canvas.setPointerCapture(e.pointerId)}else if(points.length<4)points.push(p);draw()};
 canvas.onpointermove=e=>{if(dragging!==null){zones[selected][dragging]=position(e);draw()}};
 canvas.onpointerup=()=>{dragging=null};

@@ -1,0 +1,82 @@
+import sys
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import main
+
+
+class LivePreviewTest(unittest.TestCase):
+    def test_preview_draws_objects_and_hands(self):
+        frame = np.zeros((80, 100, 3), dtype=np.uint8)
+        objects = [{"bbox": (5, 30, 60, 70), "name": "person", "confidence": 0.9, "track_id": 2}]
+        hands = object()
+        with patch.object(main, "draw_hands") as draw:
+            main.draw_detections(frame, objects, hands)
+            draw.assert_called_once_with(frame, hands)
+        self.assertTrue(frame.any())
+
+    def test_camera_warms_up_after_first_read_fails(self):
+        received = threading.Event()
+
+        class Camera:
+            reads = 0
+            def isOpened(self):
+                return True
+            def read(self):
+                self.reads += 1
+                if self.reads == 1:
+                    return False, None
+                time.sleep(0.01)
+                return True, np.zeros((2, 2, 3), dtype=np.uint8)
+            def release(self):
+                pass
+
+        def create_model():
+            self.assertTrue(received.wait(1), "camera did not recover from an initial failed read")
+            raise RuntimeError("stop test")
+
+        with patch.object(main.cv2, "VideoCapture", return_value=Camera()), \
+             patch.object(main, "initialize_database"), \
+             patch.object(main, "create_model", side_effect=create_model):
+            with self.assertRaisesRegex(RuntimeError, "stop test"):
+                main.main(frame_callback=lambda frame: received.set())
+
+    def test_frames_arrive_while_detection_is_starting(self):
+        received = threading.Event()
+        frames = []
+
+        class Camera:
+            def isOpened(self):
+                return True
+
+            def read(self):
+                time.sleep(0.01)
+                return True, np.zeros((2, 2, 3), dtype=np.uint8)
+
+            def release(self):
+                pass
+
+        def callback(frame):
+            frames.append(frame)
+            if len(frames) >= 3:
+                received.set()
+
+        def create_model():
+            self.assertTrue(received.wait(1), "preview stopped while detection was starting")
+            raise RuntimeError("stop test")
+
+        with patch.object(main.cv2, "VideoCapture", return_value=Camera()), \
+             patch.object(main, "initialize_database"), \
+             patch.object(main, "create_model", side_effect=create_model):
+            with self.assertRaisesRegex(RuntimeError, "stop test"):
+                main.main(frame_callback=callback)
+
+
+if __name__ == "__main__":
+    unittest.main()

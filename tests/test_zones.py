@@ -7,6 +7,14 @@ from dashboard import app
 
 
 class ZoneTests(unittest.TestCase):
+    def test_camera_names_only_includes_video_devices(self):
+        from types import SimpleNamespace
+        output = "[av] AVFoundation video devices:\n[av] [0] FaceTime HD Camera\n[av] [1] Capture screen 0\n[av] AVFoundation audio devices:\n[av] [0] Microphone\n"
+        app.camera_names.clear()
+        with patch.object(app.sys, "platform", "darwin"), patch.object(app.subprocess, "run", return_value=SimpleNamespace(stderr=output)):
+            self.assertEqual(app.camera_names(), {0: "FaceTime HD Camera"})
+        app.camera_names.clear()
+
     def test_save_rejects_invalid_zone_without_overwriting(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "zones.json"

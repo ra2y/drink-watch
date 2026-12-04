@@ -2,7 +2,7 @@ from argparse import ArgumentParser
 
 import cv2
 import numpy as np
-import json
+from zones import load_zones, save_zones
 
 parser = ArgumentParser(description="Calibrate zones using a camera feed.")
 parser.add_argument("--camera", type=int, default=1, help="OpenCV camera index (default: 1; use 0 for Continuity Camera)")
@@ -13,7 +13,10 @@ if not cap.isOpened():
     parser.exit(1, f"DA CAM IS NOT ON! Camera Index: {args.camera}.\n")
 
 # first 4 clicks is the till, next 4 are the drink area.
-points = []
+zones = load_zones("config/zones.json")
+points = [tuple(point) for name in ("till_zone", "drink_zone")
+          for point in zones[name].tolist()] if zones else []
+print("Click four till corners, then four drink corners. U: undo, R: reset, S: save, Q: quit.")
 
 def mouse_callback(event, x, y, flags, param):
     if event == cv2.EVENT_LBUTTONDOWN and len(points) < 8:
@@ -51,13 +54,21 @@ while True:
         )    
     cv2.imshow("Webcam", frame)
 
-    # q writes the file even if fewer than 8 points were clicked.
-    if cv2.waitKey(1) & 0xFF == ord("q"):
-        with open("config/zones.json", "w") as file:
-            json.dump({"till_zone": points[:4],
-                       "drink_zone": points[4:8]
-                       }, file, indent=4)
+    key = cv2.waitKey(1) & 0xFF
+    if key == ord("q"):
         break
+    if key == ord("r"):
+        points.clear()
+    if key == ord("u") and points:
+        points.pop()
+    if key == ord("s"):
+        try:
+            save_zones({"till_zone": [list(p) for p in points[:4]],
+                        "drink_zone": [list(p) for p in points[4:8]]}, "config/zones.json", frame.shape[1], frame.shape[0])
+            print("Zones saved.")
+        except (OSError, ValueError) as error:
+            print(f"Zones not saved: {error}")
+
 
 
 
