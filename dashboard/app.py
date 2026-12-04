@@ -28,6 +28,7 @@ from zones import save_zones as write_zones
 
 
 from live_monitor import LiveMonitor
+from webrtc_preview import PreviewPeer
 
 @st.cache_resource
 def live_monitor():
@@ -54,7 +55,7 @@ def camera_names():
             if not name.startswith("Capture screen")}
 
 
-@st.fragment(run_every=0.1)
+@st.fragment(run_every=0.5)
 def live_view():
     monitor = live_monitor()
     running = monitor.thread is not None and monitor.thread.is_alive()
@@ -68,6 +69,11 @@ def live_view():
     if running:
         if st.button("Stopping camera…" if monitor.stop_event.is_set() else "Stop camera", disabled=monitor.stop_event.is_set()):
             monitor.stop()
+            peer = st.session_state.pop("preview_peer", None)
+            if peer:
+                peer.close()
+            st.session_state.pop("preview_answer", None)
+            st.session_state.pop("preview_offer", None)
     elif st.button("Start camera", type="primary"):
         monitor.start(index)
         st.rerun(scope="fragment")
@@ -80,22 +86,31 @@ def live_view():
         frame_time = getattr(monitor, "frame_time", None)
         if frame_time is not None and time.monotonic() - frame_time > 3:
             st.warning("Camera frames have stopped arriving. Try stopping and restarting the camera.")
-        success, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
-        if success:
+        try:
+            zones = json.loads(ZONE_FILE.read_text()) if ZONE_FILE.exists() else {}
+            zones = {name: zones.get(name, []) for name in ("till_zone", "drink_zone")}
+        except (OSError, ValueError):
+            zones = {"till_zone": [], "drink_zone": []}
+        editor = components.declare_component("zone_editor", path=str(Path(__file__).parent / "zone_editor"))
+        value = editor(answer=st.session_state.get("preview_answer"), width=frame.shape[1], height=frame.shape[0], zones=zones, key="zone_editor")
+        if value and value.get("type") == "offer" and value.get("nonce") != st.session_state.get("preview_offer"):
             try:
-                zones = json.loads(ZONE_FILE.read_text()) if ZONE_FILE.exists() else {}
-                zones = {name: zones.get(name, []) for name in ("till_zone", "drink_zone")}
-            except (OSError, ValueError):
-                zones = {"till_zone": [], "drink_zone": []}
-            editor = components.declare_component("zone_editor", path=str(Path(__file__).parent / "zone_editor"))
-            value = editor(image=base64.b64encode(encoded).decode(), width=frame.shape[1], height=frame.shape[0], zones=zones, key="zone_editor")
-            if value and value.get("nonce") != st.session_state.get("zone_save_nonce"):
-                st.session_state.zone_save_nonce = value.get("nonce")
-                try:
-                    save_zones(value.get("zones"), frame.shape[1], frame.shape[0])
-                    st.success("Zones saved and applied to the monitor.")
-                except (ValueError, OSError) as error:
-                    st.error(f"Zones not saved: {error}")
+                peer = st.session_state.get("preview_peer")
+                if peer is None:
+                    peer = st.session_state.preview_peer = PreviewPeer(monitor)
+                st.session_state.preview_answer = peer.answer(value["sdp"])
+                st.session_state.preview_offer = value["nonce"]
+                st.rerun(scope="fragment")
+            except Exception as error:
+                st.error(f"Could not connect live video: {error}")
+        elif value and value.get("type") == "zones" and value.get("nonce") != st.session_state.get("zone_save_nonce"):
+            st.session_state.zone_save_nonce = value.get("nonce")
+            try:
+                save_zones(value.get("zones"), frame.shape[1], frame.shape[0])
+                st.success("Zones saved and applied to the monitor.")
+            except (ValueError, OSError) as error:
+                st.error(f"Zones not saved: {error}")
+
 
 
 def media_path(value):

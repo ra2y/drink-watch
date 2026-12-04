@@ -1,27 +1,20 @@
 const assert = require('node:assert');
 const fs = require('node:fs');
 const vm = require('node:vm');
-
 const source = fs.readFileSync('dashboard/zone_editor/index.html', 'utf8').split('<script>')[1].split('</script>')[0];
 const nodes = {};
-const context2d = { clearRect() {}, drawImage() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, stroke() {}, arc() {}, fill() {} };
-for (const id of ['canvas', 'till', 'drink', 'clear', 'save', 'fullscreen', 'message']) nodes[id] = { className: '', textContent: '' };
-nodes.canvas.getContext = () => context2d;
-let listener;
-const images = [];
-class Image {
-  constructor() { images.push(this); }
-  set src(value) { this.url = value; }
+const ctx = {clearRect(){},drawImage(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},stroke(){},arc(){},fill(){}};
+for (const id of ['video','canvas','till','drink','clear','save','fullscreen','message']) nodes[id] = {className:'',textContent:'',readyState:0};
+nodes.canvas.getContext=()=>ctx;
+let listener, messages=[];
+class Peer {
+ constructor(){this.iceGatheringState='complete';this.localDescription={sdp:'offer'};}
+ addTransceiver(){} async createOffer(){return {type:'offer',sdp:'offer'}} async setLocalDescription(){} async setRemoteDescription(value){this.answer=value} close(){}
 }
-const window = { addEventListener(type, handler) { listener = handler; }, parent: { postMessage() {} } };
-const document = { getElementById: id => nodes[id], body: { scrollHeight: 100 } };
-vm.runInNewContext(source, { Image, window, document, Math });
-const render = image => listener({ data: { type: 'streamlit:render', args: { image, width: 10, height: 10, zones: { till_zone: [], drink_zone: [] } } } });
-render('first');
-render('second');
-render('latest');
-assert.equal(images.length, 1, 'new frames must not cancel the frame being decoded');
-images[0].onload();
-assert.equal(images.length, 2);
-assert.equal(images[1].url, 'data:image/jpeg;base64,latest');
-images[1].onload();
+const window={addEventListener(type,handler){if(type==='message')listener=handler},parent:{postMessage(value){messages.push(value)}}};
+const document={getElementById:id=>nodes[id],body:{scrollHeight:100}};
+vm.runInNewContext(source,{window,document,RTCPeerConnection:Peer,requestAnimationFrame(){},Math,Date});
+listener({data:{type:'streamlit:render',args:{width:100,height:100,zones:{till_zone:[[0,0],[1,0],[1,1],[0,1]],drink_zone:[[0,0],[1,0],[1,1],[0,1]]}}}});
+nodes.save.onclick();
+assert(messages.some(message=>message.value && message.value.type==='zones'));
+setImmediate(()=>assert(messages.some(message=>message.value && message.value.type==='offer')));
