@@ -10,7 +10,7 @@ class DrinkRules:
         unknown = []
         for drink_id, state in self.drinks.items():
             if drink_id not in visible_drinks:
-                if state['handoff'] is not None:
+                if state['handoff'] is not None or state['owner'] is not None:
                     state['owner'] = None
                     state['handoff'] = None
                     unknown.append(drink_id)

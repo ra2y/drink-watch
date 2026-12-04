@@ -39,8 +39,18 @@ class DrinkRuleTests(unittest.TestCase):
         rules.update(2, {2}, {1}, {}, {1, 2})
         rules.update(2, {3}, set(), {}, {3})
         rules.missing(set())
-        self.assertEqual(rules.drinks[2]['owner'], 2)
+        self.assertIsNone(rules.drinks[2]['owner'])
         self.assertEqual(rules.drinks[2]['alerts'], {})
+
+    def test_disappeared_drink_owner_is_unknown_when_drink_returns(self):
+        rules = DrinkRules()
+        rules.update(1, {1, 2}, {1}, {}, {1, 2})
+        rules.update(1, {2}, {1}, {}, {1, 2})
+        self.assertEqual(rules.drinks[1]['owner'], 2)
+
+        self.assertEqual(rules.missing(set()), [1])
+        self.assertIsNone(rules.drinks[1]['owner'])
+        self.assertEqual(rules.update(1, {3}, set(), {}, {3}), ['ownership_unknown'])
 
     def test_handoff_is_unknown_when_bartender_leaves_view(self):
         rules = DrinkRules()
