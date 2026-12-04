@@ -35,7 +35,7 @@ Open the dashboard with `streamlit run dashboard/app.py`, start the camera under
 
 The dashboard streams the live preview over WebRTC. Install updated dependencies with `python -m pip install -r requirements.txt` and restart Streamlit after updating. The current connection uses direct network candidates; browser and server must be able to reach each other over UDP.
 
-The drink monitoring integration is experimental. Person reidentification uses a pretrained person encoder; drink reidentification uses embeddings from the installed object segmentation model. Both have unvalidated thresholds, and drink candidates are always uncertain. Attention uses an approximate face-orientation estimate. The face landmarker model is downloaded on first use. Review alerts manually.
+The drink monitoring integration is experimental. Person reidentification uses a pretrained person encoder with unvalidated thresholds. Individual drinks are not reidentified after a new track begins; returning drinks remain unknown until that behavior is evaluated on annotated footage. Attention uses an approximate face-orientation estimate. The face landmarker model is downloaded on first use. Review alerts manually.
 
 See [monitoring requirements](docs/monitoring-requirements.md) for the agreed behavior and current limitations.
 

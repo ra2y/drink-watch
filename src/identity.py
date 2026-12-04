@@ -67,31 +67,7 @@ class PersonIdentities:
         return fresh
 
 
-def create_drink_encoder():
-    from ultralytics import YOLO
-    return YOLO('models/yolo26n-seg.pt')
-
-
 class DrinkIdentities(PersonIdentities):
-    """Use object-model features for candidate links, never confirmed ownership."""
-    def update(self, frame, drinks):
-        if drinks and self.encoder is None:
-            model = create_drink_encoder()
-
-            def encode(image, boxes):
-                crops, indices = [], []
-                height, width = image.shape[:2]
-                for index, (cx, cy, w, h) in enumerate(boxes):
-                    x1, y1 = max(0, int(cx - w / 2)), max(0, int(cy - h / 2))
-                    x2, y2 = min(width, int(cx + w / 2)), min(height, int(cy + h / 2))
-                    if x2 > x1 and y2 > y1:
-                        crops.append(image[y1:y2, x1:x2])
-                        indices.append(index)
-                features = [None] * len(boxes)
-                if crops:
-                    for index, feature in zip(indices, model.embed(crops, imgsz=128, verbose=False)):
-                        features[index] = feature.detach().cpu().numpy()
-                return features
-
-            self.encoder = encode
-        super().update(frame, drinks)
+    """Keep returning drink tracks unknown until container identity is validated."""
+    def __init__(self):
+        super().__init__(encoder=lambda frame, boxes: [None] * len(boxes))
