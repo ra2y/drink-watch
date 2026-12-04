@@ -3,9 +3,20 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from attention import attention_for_drink
+from attention import assign_faces, attention_for_drink
 
 class AttentionTests(unittest.TestCase):
+    def test_face_is_assigned_only_when_its_nose_is_inside_one_person_mask(self):
+        import numpy as np
+        face = [SimpleNamespace(x=0.5, y=0.5) for _ in range(2)]
+        mask = np.array([[0, 0], [99, 0], [99, 99], [0, 99]], dtype=np.int32)
+        people = [{'track_id': 7, 'mask': mask}]
+        detected = SimpleNamespace(face_landmarks=[face], facial_transformation_matrixes=[])
+
+        assigned = assign_faces(detected, people, (100, 100, 3))
+        self.assertEqual(assigned, {7: (face, None)})
+        self.assertEqual(assign_faces(detected, people + [{'track_id': 8, 'mask': mask}], (100, 100, 3)), {})
+
     def test_face_toward_drink_and_away(self):
         face = [SimpleNamespace(x=0.5, y=0.4) for _ in range(468)]
         face[33] = SimpleNamespace(x=0.4, y=0.4)

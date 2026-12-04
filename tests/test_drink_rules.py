@@ -59,7 +59,10 @@ class DrinkRuleTests(unittest.TestCase):
         rules = DrinkRules()
         rules.update(1, {1, 2}, {1}, {}, {1, 2})
         rules.update(1, {2}, {1}, {}, {1, 2})
-        self.assertEqual(rules.update(1, {4}, set(), {}, {2, 4}), ['attention_unknown'])
+        events = rules.update(1, {4}, set(), {}, {2, 4})
+        self.assertEqual(events, ['attention_unknown'])
+        self.assertNotIn('suspicious_contact', events)
+        self.assertEqual(rules.drinks[1]['alerts'], {4: 'attention_unknown'})
         rules.update(2, {1, 2}, {1}, {}, {1, 2})
         self.assertIn('ownership_unknown', rules.update(2, set(), {1}, {}, {1, 2}))
 
