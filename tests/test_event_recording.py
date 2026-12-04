@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
+import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
@@ -13,6 +14,52 @@ from event_logger import log_event, attach_clip
 
 
 class EventRecordingTests(unittest.TestCase):
+    def test_overlapping_incidents_keep_capture_time_clips_attached(self):
+        from clip_recorder import ClipRecorder
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / 'events.db'
+            initialize_database(database)
+
+            def start(event, frame):
+                return {**event, 'id': log_event(event, frame, [], database)}
+
+            def save(event, frame, frames):
+                attach_clip(event['id'], frames, database)
+
+            recorder = ClipRecorder(save, start)
+            for i in range(51):
+                recorder.add_frame(np.full((32, 32, 3), i, dtype=np.uint8), i / 5)
+            recorder.reserve(10)
+            recorder.record({'event_type': 'incident_a', 'zone': 'bar', 'track_id': 1, 'duration': 0},
+                            np.full((32, 32, 3), 50, dtype=np.uint8), 10)
+            for i in range(51, 81):
+                recorder.add_frame(np.full((32, 32, 3), i, dtype=np.uint8), i / 5)
+            recorder.reserve(11)
+            recorder.record({'event_type': 'incident_b', 'zone': 'bar', 'track_id': 2, 'duration': 0},
+                            np.full((32, 32, 3), 55, dtype=np.uint8), 11)
+            recorder.close()
+
+            with sqlite3.connect(database) as conn:
+                events = {row[0]: row[1:] for row in conn.execute(
+                    'SELECT event_type, snapshot_path, clip_path FROM events')}
+            self.assertEqual(set(events), {'incident_a', 'incident_b'})
+            for event_type, first, last in [('incident_a', 0, 75), ('incident_b', 5, 80)]:
+                snapshot, clip = events[event_type]
+                self.assertTrue(Path(snapshot).is_file())
+                self.assertTrue(Path(clip).is_file())
+                capture = cv2.VideoCapture(clip)
+                decoded = []
+                while True:
+                    ok, frame = capture.read()
+                    if not ok:
+                        break
+                    decoded.append(round(float(frame.mean())))
+                capture.release()
+                self.assertEqual(len(decoded), 76)
+                self.assertAlmostEqual(decoded[0], first, delta=3)
+                self.assertAlmostEqual(decoded[-1], last, delta=3)
+
     def test_same_second_events_keep_distinct_snapshots(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
