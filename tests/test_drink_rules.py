@@ -92,3 +92,22 @@ class DrinkRuleTests(unittest.TestCase):
         self.assertEqual(rules.drinks[1]['owner'], 2)
         self.assertIsNone(rules.drinks[1]['handoff'])
         self.assertNotIn('ownership_unknown', events)
+
+    def test_visible_handoff_requires_giver_release_and_uncertainty_stays_reviewable(self):
+        rules = DrinkRules()
+        rules.update(1, {1, 2}, {1}, {}, {1, 2})
+        self.assertIsNone(rules.drinks[1]['owner'])
+        events = rules.update(1, {1, 2}, {1}, {}, {1, 2}, ambiguous=True)
+        self.assertEqual(events, ['ownership_unknown'])
+        self.assertIsNone(rules.drinks[1]['owner'])
+        self.assertNotIn('suspicious_contact', events)
+
+    def test_new_suspicious_contact_episode_emits_again_after_detector_gap(self):
+        from unittest.mock import patch
+        rules = DrinkRules()
+        with patch('drink_rules.time.monotonic', side_effect=[0, 0, 2, 2.1, 3.2]):
+            rules.update(1, {1, 2}, {1}, {}, {1, 2})
+            rules.update(1, {2}, {1}, {}, {1, 2})
+            self.assertEqual(rules.update(1, {3}, set(), {}, {3}), ['suspicious_contact'])
+            rules.update(1, set(), set(), {}, {3})
+            self.assertEqual(rules.update(1, {3}, set(), {}, {3}), ['suspicious_contact'])
