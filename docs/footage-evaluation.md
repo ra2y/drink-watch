@@ -1,0 +1,31 @@
+# Footage evaluation
+
+`src/evaluate_footage.py` compares labeled observations with observations produced from a clip. It does not run a model, tune thresholds, or infer annotations. This keeps evaluation repeatable while leaving annotation and observation extraction in the existing footage workflow.
+
+## Run
+
+Put each recording session in exactly one split. Use `tuning` sessions to choose settings and reserve separate `held_out` sessions for the final report. Do not move clips between splits after looking at held-out results. Keep IDs local to a session; never use a held-out session to tune a threshold.
+
+Save annotations and observed values in one JSON document. The runnable synthetic example is [tests/fixtures/footage_evaluation.json](../tests/fixtures/footage_evaluation.json). Run it with:
+
+```sh
+python3 src/evaluate_footage.py tests/fixtures/footage_evaluation.json
+```
+
+For an evaluation file, write the report to a path:
+
+```sh
+python3 src/evaluate_footage.py data/footage-evaluation.json --output data/footage-report.json
+```
+
+Each session has a unique `session_id`, `split` (`tuning` or `held_out`), and these arrays:
+
+- `frames`: ordered frame numbers with visible annotated `people` and `drinks`, each item using `{"truth_id": "object-1", "track_id": 7}`. Set `track_id` to `null` when a visible annotated object was not detected. Include an entry for every visible annotated object in each sampled frame.
+- `relinks`: each proposed person re-link with a manually checked `correct` boolean.
+- `attention`: paired labels with `truth` and `observed` values from `attentive`, `looking_away`, or `unknown`.
+- `contacts` and `handoffs`: reviewed candidate pairs with boolean `truth` and `observed` labels. Include positive and negative pairs to measure both misses and false positives.
+- `incidents`: reviewed event outcomes with boolean `truth` and `observed` values.
+
+The output reports each split separately. Drink recall is detected visible drink instances / annotated visible drink instances. Person and drink identity switches count changes in observed track ID for one annotated identity; fragmentations count a detected identity returning after a visible annotated instance was missed. Their rates use adjacent annotated observations as the denominator. False re-links are wrong proposed person links / all proposed links. Attention is a truth-by-observed confusion matrix, including unknown. Contact and handoff precision and recall use the reviewed positive/negative pairs. Incident false alarm rate uses annotated non-incidents; miss rate uses annotated incidents. Empty denominators report `null` rates.
+
+This tool reports only the supplied labels and observations. A synthetic fixture checks the calculations and split handling; it is not evidence of model accuracy. Results depend on annotation quality, sampling choices, and complete negative examples. Record the clip/session IDs, sampling interval, model and configuration, and annotation protocol alongside any real evaluation file. The evaluator does not establish that a drink is safe.

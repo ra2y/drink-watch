@@ -43,6 +43,7 @@ This document records the behavior agreed for the camera monitoring system. It d
 - The person, drink, attention, contact, and handoff behavior has not been validated against representative live bar footage. Alerts require human review; the system cannot guarantee that a drink is safe.
 
 See [camera tracking research](camera-tracking-research.md) for options and an evaluation plan.
+See [footage evaluation](footage-evaluation.md) for the observation format, command, session split rules, and metric definitions.
 
 ## Existing footage smoke test
 

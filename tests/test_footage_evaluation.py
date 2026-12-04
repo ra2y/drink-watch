@@ -1,0 +1,52 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'src'))
+from evaluate_footage import evaluate
+
+
+class FootageEvaluationTests(unittest.TestCase):
+    def test_reports_metrics_separately_for_tuning_and_held_out_sessions(self):
+        fixture = ROOT / 'tests/fixtures/footage_evaluation.json'
+        result = evaluate(json.loads(fixture.read_text()))
+
+        tuning = result['splits']['tuning']
+        self.assertEqual(tuning['drink_recall'], {'correct': 2, 'total': 4, 'value': 0.5})
+        continuity = {'count': 1, 'transitions': 2, 'rate': 0.5}
+        self.assertEqual(tuning['identity_switches']['drinks'], continuity)
+        self.assertEqual(tuning['identity_fragmentations']['drinks'], continuity)
+        self.assertEqual(tuning['identity_switches']['people'], continuity)
+        self.assertEqual(tuning['identity_fragmentations']['people'], continuity)
+        self.assertEqual(tuning['false_relinks'], {'false': 1, 'links': 1, 'value': 1.0})
+        self.assertEqual(tuning['attention']['confusion']['attentive']['looking_away'], 1)
+        self.assertEqual(tuning['contacts']['false_positives'], 1)
+        self.assertEqual(tuning['handoffs']['false_negatives'], 1)
+        self.assertEqual(tuning['incidents']['false_alarms'], 1)
+        self.assertEqual(tuning['incidents']['misses'], 1)
+        self.assertEqual(tuning['incidents']['false_alarm_rate']['total'], 1)
+        self.assertEqual(tuning['incidents']['miss_rate']['total'], 1)
+        self.assertEqual(result['splits']['held_out']['sessions'], 1)
+        self.assertEqual(result['splits']['held_out']['drink_recall']['value'], 1.0)
+
+    def test_cli_writes_repeatable_json_report(self):
+        fixture = ROOT / 'tests/fixtures/footage_evaluation.json'
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'report.json'
+            subprocess.run([sys.executable, str(ROOT / 'src/evaluate_footage.py'), str(fixture), '--output', str(output)], check=True)
+            self.assertEqual(json.loads(output.read_text())['splits']['held_out']['sessions'], 1)
+
+    def test_rejects_a_session_assigned_to_both_splits(self):
+        with self.assertRaisesRegex(ValueError, 'more than one split'):
+            evaluate({'sessions': [
+                {'session_id': 'same', 'split': 'tuning'},
+                {'session_id': 'same', 'split': 'held_out'},
+            ]})
+
+
+if __name__ == '__main__':
+    unittest.main()

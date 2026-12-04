@@ -1,0 +1,152 @@
+"""Summarize annotated observation results without running or tuning models."""
+import argparse
+import json
+from collections import defaultdict
+from pathlib import Path
+
+
+SPLITS = ('tuning', 'held_out')
+ATTENTION = ('attentive', 'looking_away', 'unknown')
+
+
+def ratio(correct, total):
+    return {'correct': correct, 'total': total, 'value': correct / total if total else None}
+
+
+def binary_metrics(rows):
+    if any(not isinstance(row.get(key), bool) for row in rows for key in ('truth', 'observed')):
+        raise ValueError('binary observations need boolean truth and observed labels')
+    tp = sum(row['truth'] is True and row['observed'] is True for row in rows)
+    fp = sum(row['truth'] is False and row['observed'] is True for row in rows)
+    fn = sum(row['truth'] is True and row['observed'] is False for row in rows)
+    precision_total, recall_total = tp + fp, tp + fn
+    return {
+        'true_positives': tp,
+        'false_positives': fp,
+        'false_negatives': fn,
+        'precision': ratio(tp, precision_total),
+        'recall': ratio(tp, recall_total),
+    }
+
+
+def evaluate_split(sessions):
+    drinks, relinks, attention, contacts, handoffs, incidents = [], [], [], [], [], []
+    track_kinds = ('people', 'drinks')
+    continuity = {}
+    for session in sessions:
+        tracks = {kind: defaultdict(list) for kind in track_kinds}
+        previous_frame = None
+        for frame in session.get('frames', []):
+            number = frame['frame']
+            if previous_frame is not None and number <= previous_frame:
+                raise ValueError(f"frames must increase in session {session['session_id']}")
+            previous_frame = number
+            for kind in ('people', 'drinks'):
+                for item in frame.get(kind, []):
+                    if kind == 'drinks':
+                        drinks.append(item)
+                    tracks[kind][item['truth_id']].append((number, item['track_id']))
+        for kind, identities in tracks.items():
+            switches = fragmentations = transitions = 0
+            for observations in identities.values():
+                previous_track = None
+                missed = False
+                transitions += max(0, len(observations) - 1)
+                for _, track in observations:
+                    if track is None:
+                        missed = True
+                        continue
+                    if previous_track is not None and track != previous_track:
+                        switches += 1
+                    if missed:
+                        fragmentations += 1
+                    previous_track, missed = track, False
+            bucket = continuity.setdefault(kind, [0, 0, 0])
+            bucket[0] += switches
+            bucket[1] += fragmentations
+            bucket[2] += transitions
+        relinks.extend(session.get('relinks', []))
+        attention.extend(session.get('attention', []))
+        contacts.extend(session.get('contacts', []))
+        handoffs.extend(session.get('handoffs', []))
+        incidents.extend(session.get('incidents', []))
+
+    confusion = {truth: {observed: 0 for observed in ATTENTION} for truth in ATTENTION}
+    for item in attention:
+        truth, observed = item['truth'], item['observed']
+        if truth not in confusion or observed not in ATTENTION:
+            raise ValueError('attention labels must be attentive, looking_away, or unknown')
+        confusion[truth][observed] += 1
+    relink_count = len(relinks)
+    if any(not isinstance(item.get('correct'), bool) for item in relinks):
+        raise ValueError('relinks need a boolean correct label')
+    false_relinks = sum(not item['correct'] for item in relinks)
+    incident_metrics = binary_metrics(incidents)
+    identity_switches, identity_fragmentations = {}, {}
+    for kind in track_kinds:
+        switches, fragmentations, transitions = continuity.get(kind, (0, 0, 0))
+        identity_switches[kind] = {
+            'count': switches, 'transitions': transitions,
+            'rate': switches / transitions if transitions else None,
+        }
+        identity_fragmentations[kind] = {
+            'count': fragmentations, 'transitions': transitions,
+            'rate': fragmentations / transitions if transitions else None,
+        }
+    return {
+        'sessions': len(sessions),
+        'drink_recall': ratio(sum(item['track_id'] is not None for item in drinks), len(drinks)),
+        'identity_switches': identity_switches,
+        'identity_fragmentations': identity_fragmentations,
+        'false_relinks': {
+            'false': false_relinks,
+            'links': relink_count,
+            'value': false_relinks / relink_count if relink_count else None,
+        },
+        'attention': {'confusion': confusion, 'observations': len(attention)},
+        'contacts': binary_metrics(contacts),
+        'handoffs': binary_metrics(handoffs),
+        'incidents': {
+            'false_alarms': incident_metrics['false_positives'],
+            'misses': incident_metrics['false_negatives'],
+            'actual_incidents': incident_metrics['recall']['total'],
+            'predicted_incidents': incident_metrics['precision']['total'],
+            'false_alarm_rate': ratio(incident_metrics['false_positives'],
+                                      len(incidents) - incident_metrics['recall']['total']),
+            'miss_rate': ratio(incident_metrics['false_negatives'], incident_metrics['recall']['total']),
+        },
+    }
+
+
+def evaluate(document):
+    sessions = document.get('sessions')
+    if not isinstance(sessions, list):
+        raise ValueError('document must contain a sessions list')
+    seen = {}
+    grouped = {split: [] for split in SPLITS}
+    for session in sessions:
+        session_id, split = session.get('session_id'), session.get('split')
+        if not session_id or split not in grouped:
+            raise ValueError('each session needs a session_id and split of tuning or held_out')
+        if session_id in seen:
+            detail = 'more than one split' if seen[session_id] != split else 'duplicate session_id'
+            raise ValueError(f'session {session_id} appears in {detail}')
+        seen[session_id] = split
+        grouped[split].append(session)
+    return {'splits': {split: evaluate_split(grouped[split]) for split in SPLITS}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('observations', type=Path, help='JSON observations and annotations')
+    parser.add_argument('--output', type=Path, help='write report JSON to this path (default: stdout)')
+    args = parser.parse_args()
+    report = json.dumps(evaluate(json.loads(args.observations.read_text())), indent=2, sort_keys=True) + '\n'
+    if args.output:
+        args.output.write_text(report)
+    else:
+        print(report, end='')
+
+
+if __name__ == '__main__':
+    main()

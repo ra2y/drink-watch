@@ -1,0 +1,42 @@
+{
+  "sessions": [
+    {
+      "session_id": "synthetic-tuning",
+      "split": "tuning",
+      "frames": [
+        {"frame": 1, "people": [{"truth_id": "person-a", "track_id": 1}], "drinks": [{"truth_id": "glass-a", "track_id": 10}]},
+        {"frame": 2, "people": [{"truth_id": "person-a", "track_id": null}], "drinks": [{"truth_id": "glass-a", "track_id": null}]},
+        {"frame": 3, "people": [{"truth_id": "person-a", "track_id": 2}], "drinks": [{"truth_id": "glass-a", "track_id": 11}, {"truth_id": "glass-b", "track_id": null}]}
+      ],
+      "relinks": [{"truth_person_id": "person-a", "predicted_person_id": "person-b", "correct": false}],
+      "attention": [
+        {"truth": "attentive", "observed": "looking_away"},
+        {"truth": "unknown", "observed": "unknown"}
+      ],
+      "contacts": [
+        {"truth": true, "observed": true},
+        {"truth": false, "observed": true}
+      ],
+      "handoffs": [
+        {"truth": true, "observed": false},
+        {"truth": false, "observed": false}
+      ],
+      "incidents": [
+        {"truth": true, "observed": false},
+        {"truth": false, "observed": true}
+      ]
+    },
+    {
+      "session_id": "synthetic-held-out",
+      "split": "held_out",
+      "frames": [
+        {"frame": 1, "people": [{"truth_id": "person-a", "track_id": 1}], "drinks": [{"truth_id": "glass-c", "track_id": 20}]}
+      ],
+      "relinks": [],
+      "attention": [],
+      "contacts": [],
+      "handoffs": [],
+      "incidents": []
+    }
+  ]
+}
