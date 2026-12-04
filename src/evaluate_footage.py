@@ -65,7 +65,11 @@ def evaluate_split(sessions):
             bucket[0] += switches
             bucket[1] += fragmentations
             bucket[2] += transitions
-        relinks.extend(session.get('relinks', []))
+        for relink in session.get('relinks', []):
+            kind = relink.get('kind', 'people')
+            if kind not in track_kinds or not isinstance(relink.get('correct'), bool):
+                raise ValueError('relinks need kind people or drinks and a boolean correct label')
+            relinks.append(relink)
         attention.extend(session.get('attention', []))
         contacts.extend(session.get('contacts', []))
         handoffs.extend(session.get('handoffs', []))
@@ -78,9 +82,15 @@ def evaluate_split(sessions):
             raise ValueError('attention labels must be attentive, looking_away, or unknown')
         confusion[truth][observed] += 1
     relink_count = len(relinks)
-    if any(not isinstance(item.get('correct'), bool) for item in relinks):
-        raise ValueError('relinks need a boolean correct label')
     false_relinks = sum(not item['correct'] for item in relinks)
+    false_relinks_by_kind = {}
+    for kind in track_kinds:
+        kind_relinks = [item for item in relinks if item.get('kind', 'people') == kind]
+        false = sum(not item['correct'] for item in kind_relinks)
+        false_relinks_by_kind[kind] = {
+            'false': false, 'links': len(kind_relinks),
+            'value': false / len(kind_relinks) if kind_relinks else None,
+        }
     incident_metrics = binary_metrics(incidents)
     identity_switches, identity_fragmentations = {}, {}
     for kind in track_kinds:
@@ -103,6 +113,7 @@ def evaluate_split(sessions):
             'links': relink_count,
             'value': false_relinks / relink_count if relink_count else None,
         },
+        'false_relinks_by_kind': false_relinks_by_kind,
         'attention': {'confusion': confusion, 'observations': len(attention)},
         'contacts': binary_metrics(contacts),
         'handoffs': binary_metrics(handoffs),
@@ -124,16 +135,30 @@ def evaluate(document):
         raise ValueError('document must contain a sessions list')
     seen = {}
     grouped = {split: [] for split in SPLITS}
+    systems_seen = set()
     for session in sessions:
         session_id, split = session.get('session_id'), session.get('split')
+        system = session.get('system', 'default')
         if not session_id or split not in grouped:
             raise ValueError('each session needs a session_id and split of tuning or held_out')
-        if session_id in seen:
-            detail = 'more than one split' if seen[session_id] != split else 'duplicate session_id'
-            raise ValueError(f'session {session_id} appears in {detail}')
-        seen[session_id] = split
+        if not isinstance(system, str) or not system:
+            raise ValueError('system must be a non-empty name')
+        key = (session_id, system)
+        if key in seen:
+            detail = 'more than one split' if seen[key] != split else 'duplicate session_id and system'
+            raise ValueError(f'session {session_id} system {system} appears in {detail}')
+        seen[key] = split
+        systems_seen.add(system)
         grouped[split].append(session)
-    return {'splits': {split: evaluate_split(grouped[split]) for split in SPLITS}}
+    result = {}
+    for split in SPLITS:
+        systems = defaultdict(list)
+        for session in grouped[split]:
+            systems[session.get('system', 'default')].append(session)
+        reports = {system: evaluate_split(items) for system, items in systems.items()}
+        result[split] = (next(iter(reports.values())) if len(systems_seen) == 1 else
+                         {'systems': reports} if reports else evaluate_split([]))
+    return {'splits': result}
 
 
 def main():

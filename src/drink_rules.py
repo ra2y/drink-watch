@@ -1,6 +1,8 @@
 """Maintain drink ownership from observed contacts and attention estimates."""
 import time
 
+DRINK_DROPOUT_TOLERANCE = 1.0
+
 
 class DrinkRules:
     def __init__(self):
@@ -8,9 +10,14 @@ class DrinkRules:
 
     def missing(self, visible_drinks):
         unknown = []
+        now = time.monotonic()
         for drink_id, state in self.drinks.items():
-            if drink_id not in visible_drinks:
-                if state['handoff'] is not None or state['owner'] is not None:
+            if drink_id in visible_drinks:
+                state.pop('missing_since', None)
+            else:
+                missing_since = state.setdefault('missing_since', now)
+                if (now - missing_since > DRINK_DROPOUT_TOLERANCE and
+                        (state['handoff'] is not None or state['owner'] is not None)):
                     state['owner'] = None
                     state['handoff'] = None
                     unknown.append(drink_id)

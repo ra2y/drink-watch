@@ -51,6 +51,26 @@ class FootageEvaluationTests(unittest.TestCase):
                 {'session_id': 'same', 'split': 'held_out'},
             ]})
 
+    def test_reports_paired_systems_and_false_relinks_by_kind(self):
+        sessions = []
+        for system, drink_track, drink_link_correct in (
+                ('baseline', 1, True), ('candidate', None, False)):
+            sessions.append({
+                'session_id': 'shared-clip', 'split': 'held_out', 'system': system,
+                'frames': [{'frame': 1, 'people': [], 'drinks': [
+                    {'truth_id': 'cup', 'track_id': drink_track}]}],
+                'relinks': [
+                    {'kind': 'people', 'correct': False},
+                    {'kind': 'drinks', 'correct': drink_link_correct},
+                ],
+            })
+        results = evaluate({'sessions': sessions})['splits']['held_out']['systems']
+        self.assertEqual(results['baseline']['drink_recall']['value'], 1)
+        self.assertEqual(results['candidate']['drink_recall']['value'], 0)
+        self.assertEqual(results['baseline']['false_relinks_by_kind']['people']['false'], 1)
+        self.assertEqual(results['baseline']['false_relinks_by_kind']['drinks']['false'], 0)
+        self.assertEqual(results['candidate']['false_relinks_by_kind']['drinks']['false'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

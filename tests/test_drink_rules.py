@@ -28,27 +28,43 @@ class DrinkRuleTests(unittest.TestCase):
             rules.update(1, set(), set(), {}, {3})
             self.assertEqual(rules.update(1, {3}, set(), {}, {3}), ['suspicious_contact'])
 
-    def test_missing_drink_clears_pending_handoff_and_active_alerts(self):
+    def test_brief_drink_dropout_preserves_owner_and_clears_active_alerts(self):
         rules = DrinkRules()
         rules.update(1, {1, 2}, {1}, {}, {1, 2})
-        self.assertEqual(rules.missing(set()), [1])
+        self.assertEqual(rules.missing(set()), [])
+        rules.update(1, {2}, {1}, {}, {1, 2})
+        self.assertEqual(rules.drinks[1]['owner'], 2)
+        self.assertEqual(rules.drinks[1]['alerts'], {})
+
+    def test_missing_drink_clears_owner_after_dropout_tolerance(self):
+        from unittest.mock import patch
+        rules = DrinkRules()
+        with patch('drink_rules.time.monotonic', side_effect=[0, 0.1, 0.2, 1.3]):
+            rules.update(1, {1, 2}, {1}, {}, {1, 2})
+            rules.update(1, {2}, {1}, {}, {1, 2})
+            self.assertEqual(rules.missing(set()), [])
+            self.assertEqual(rules.missing(set()), [1])
         self.assertIsNone(rules.drinks[1]['owner'])
         self.assertIsNone(rules.drinks[1]['handoff'])
-        self.assertEqual(rules.missing(set()), [])
-        rules.update(2, {1, 2}, {1}, {}, {1, 2})
-        rules.update(2, {2}, {1}, {}, {1, 2})
-        rules.update(2, {3}, set(), {}, {3})
-        rules.missing(set())
+        with patch('drink_rules.time.monotonic', side_effect=[2, 2.1, 2.2, 3.3, 4.4]):
+            rules.update(2, {1, 2}, {1}, {}, {1, 2})
+            rules.update(2, {2}, {1}, {}, {1, 2})
+            rules.update(2, {3}, set(), {}, {3})
+            self.assertEqual(rules.missing(set()), [])
+            self.assertEqual(rules.missing(set()), [2])
         self.assertIsNone(rules.drinks[2]['owner'])
         self.assertEqual(rules.drinks[2]['alerts'], {})
 
     def test_disappeared_drink_owner_is_unknown_when_drink_returns(self):
+        from unittest.mock import patch
         rules = DrinkRules()
         rules.update(1, {1, 2}, {1}, {}, {1, 2})
         rules.update(1, {2}, {1}, {}, {1, 2})
         self.assertEqual(rules.drinks[1]['owner'], 2)
 
-        self.assertEqual(rules.missing(set()), [1])
+        with patch('drink_rules.time.monotonic', side_effect=[0, 1.1]):
+            self.assertEqual(rules.missing(set()), [])
+            self.assertEqual(rules.missing(set()), [1])
         self.assertIsNone(rules.drinks[1]['owner'])
         self.assertEqual(rules.update(1, {3}, set(), {}, {3}), ['ownership_unknown'])
 
