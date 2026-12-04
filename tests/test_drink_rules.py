@@ -16,6 +16,12 @@ class DrinkRuleTests(unittest.TestCase):
         self.assertEqual(rules.update(1, {3}, set(), {2: True}, {2, 3}), [])
         self.assertEqual(rules.drinks[1]['owner'], 3)
 
+    def test_handoff_completes_when_bartender_leaves_view(self):
+        rules = DrinkRules()
+        rules.update(1, {1, 2}, {1}, {}, {1, 2})
+        self.assertEqual(rules.update(1, {2}, set(), {}, {2}), [])
+        self.assertEqual(rules.drinks[1]['owner'], 2)
+
     def test_owner_looks_away_during_contact(self):
         rules = DrinkRules()
         rules.update(1, {1, 2}, {1}, {}, {1, 2})

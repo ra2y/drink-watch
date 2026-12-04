@@ -50,6 +50,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
     identities = PersonIdentities()
     drink_identities = DrinkIdentities()
     unknown_contacts = set()
+    reset_drinks = set()
     camera = cv2.VideoCapture(camera_index)
 
     if not camera.isOpened():
@@ -141,26 +142,28 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 touching = drink_contacts.get(drink_id, set())
                 unknown_contact = None in touching or any(p['track_id'] in touching and p.get('identity_uncertain') for p in people)
                 touching.discard(None)
+                touching -= {p['track_id'] for p in people if p.get('identity_uncertain')}
                 x1, y1, x2, y2 = drink['bbox']
                 point = ((x1 + x2) / 2, (y1 + y2) / 2)
                 attention = {p['track_id']: attention_for_drink(faces.get(p['track_id']), p, point, frame.shape[:2]) for p in people}
-                if drink.get('identity_uncertain'):
-                    event_types = ['drink_identity_unknown'] if drink_id not in unknown_contacts else []
+                if drink.get('identity_uncertain') and drink_id not in unknown_contacts:
+                    event_types = ['drink_identity_unknown']
                     unknown_contacts.add(drink_id)
-                    # Avoid transferring a previous drink's ownership to an uncertain match.
-                    drink_rules.drinks.pop(drink_id, None)
                 else:
-                    event_types = drink_rules.update(drink_id, touching, bartender_ids, attention, visible)
+                    event_types = []
+                # Never inherit ownership from a visually ambiguous match.
+                if drink.get('identity_uncertain') and drink_id not in reset_drinks:
+                    drink_rules.drinks.pop(drink_id, None)
+                    reset_drinks.add(drink_id)
+                event_types.extend(drink_rules.update(drink_id, touching, bartender_ids, attention, visible))
                 if unknown_contact and drink_id not in unknown_contacts:
                     event_types.append('contact_unknown')
                     unknown_contacts.add(drink_id)
                 elif not unknown_contact and not drink.get('identity_uncertain'):
                     unknown_contacts.discard(drink_id)
-                if any(p.get('identity_uncertain') for p in people):
-                    event_types = ['contact_unknown' if e == 'suspicious_contact' else e for e in event_types]
                 for event_type in set(event_types):
                     event = {'event_type': event_type, 'zone': f'drink_{drink_id}',
-                             'track_id': next(iter(touching), 0), 'duration': 0.0}
+                             'track_id': next(iter(touching)) if len(touching) == 1 else 0, 'duration': 0.0}
                     log_event(event, frame, frame_buffer, "data/events.db")
 
             # Draw the configured zones

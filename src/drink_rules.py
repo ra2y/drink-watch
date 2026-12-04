@@ -14,7 +14,7 @@ class DrinkRules:
         handoff = state['handoff']
         if handoff and handoff[0] not in contacts:
             giver, recipient = handoff
-            if recipient in contacts and (giver in bartenders or attention.get(giver) is True):
+            if recipient in contacts:
                 state['owner'] = recipient
                 owner = recipient
             else:
@@ -27,7 +27,9 @@ class DrinkRules:
             givers.add(owner)
         recipients = contacts - givers
         if len(givers) == 1 and len(recipients) == 1:
-            state['handoff'] = (next(iter(givers)), next(iter(recipients)))
+            giver, recipient = next(iter(givers)), next(iter(recipients))
+            if giver not in previous or recipient not in previous:
+                state['handoff'] = (giver, recipient)
         alerts = {}
         for person in contacts - bartenders:
             if person == owner or (state['handoff'] and person == state['handoff'][1]):

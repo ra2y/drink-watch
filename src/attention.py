@@ -1,6 +1,8 @@
 """Face orientation as an approximate, camera-dependent attention signal."""
 from pathlib import Path
 import urllib.request
+import tempfile
+import os
 
 import cv2
 import mediapipe as mp
@@ -12,7 +14,15 @@ MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/fac
 def create_face_landmarker():
     if not MODEL_PATH.exists():
         MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=MODEL_PATH.parent, delete=False) as file:
+                temp = file.name
+            urllib.request.urlretrieve(MODEL_URL, temp)
+            os.replace(temp, MODEL_PATH)
+        finally:
+            if temp and os.path.exists(temp):
+                os.unlink(temp)
     options = mp.tasks.vision.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(MODEL_PATH)),
         running_mode=mp.tasks.vision.RunningMode.VIDEO,
