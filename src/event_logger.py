@@ -30,18 +30,22 @@ def log_event(event, frame, recent_frames, database_path):
 
         if recent_frames:
             height, width = recent_frames[0].shape[:2]
-            result = subprocess.run(
-                [imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y',
-                 '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{width}x{height}', '-r', '20',
-                 '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-                 '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart', str(clip_file)],
-                input=b''.join(image.tobytes() for image in recent_frames), capture_output=True,
-            )
-            if result.returncode == 0:
-                clip_path = clip_file
-            else:
+            try:
+                result = subprocess.run(
+                    [imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y',
+                     '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{width}x{height}', '-r', '20',
+                     '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+                     '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart', str(clip_file)],
+                    input=b''.join(image.tobytes() for image in recent_frames), capture_output=True,
+                )
+                if result.returncode == 0:
+                    clip_path = clip_file
+                else:
+                    clip_file.unlink(missing_ok=True)
+                    print('The video could not be encoded')
+            except (OSError, RuntimeError) as error:
                 clip_file.unlink(missing_ok=True)
-                print('The video could not be encoded')
+                print(f'The video could not be encoded: {error}')
 
         event_id = insert_event(database_path, (
             label, event['event_type'], event['zone'], event['track_id'], event['duration'],

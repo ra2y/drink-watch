@@ -45,6 +45,21 @@ class EventRecordingTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('h264', result.stderr.lower())
 
+    def test_encoder_failure_keeps_snapshot_and_event(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / 'events.db'
+            initialize_database(database)
+            event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
+            frame = np.zeros((16, 16, 3), dtype=np.uint8)
+            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root), \
+                 patch('event_logger.subprocess.run', side_effect=OSError('encoder unavailable')):
+                log_event(event, frame, [frame], database)
+            with sqlite3.connect(database) as conn:
+                snapshot, clip = conn.execute('SELECT snapshot_path, clip_path FROM events').fetchone()
+            self.assertTrue(Path(snapshot).is_file())
+            self.assertIsNone(clip)
+
     def test_failed_database_write_removes_new_media(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

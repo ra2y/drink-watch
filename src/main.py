@@ -101,6 +101,8 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 for obj in objects
                 if obj["class_id"] == 0 and obj["track_id"] is not None
             ]
+            if identities.encoder is None and drink_identities.encoder is not None:
+                identities.encoder = drink_identities.encoder
             identities.update(frame, people)
             drinks = [obj for obj in objects if obj["class_id"] in (39, 40, 41) and obj["track_id"] is not None]
             if drink_identities.encoder is None and identities.encoder is not None:
