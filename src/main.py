@@ -1,12 +1,14 @@
 from argparse import ArgumentParser
 
 import cv2
+import numpy as np
 import time
 from rule_engine import ZoneRules
 from drink_rules import DrinkRules
 from identity import PersonIdentities, DrinkIdentities
 from attention import create_face_landmarker, detect_faces, assign_faces, attention_for_drink
 from observations import bartender, contacts
+from preview_state import drink_overlay, person_color
 from zones import ZoneFile
 from live_monitor import CameraReader
 from event_logger import log_event
@@ -27,12 +29,20 @@ def get_hand_owner(wrist_pt, people):
 
 
 def draw_detections(frame, objects, hands):
+    overlay = frame.copy()
     for obj in objects:
-        x1, y1, x2, y2 = map(int, obj["bbox"])
-        cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 220, 255), 2)
+        mask = obj.get("mask")
+        if mask is not None and len(mask) >= 3:
+            color = obj.get("color", (0, 220, 255))
+            cv2.fillPoly(overlay, [np.asarray(mask, dtype=np.int32)], color)
+    cv2.addWeighted(overlay, 0.35, frame, 0.65, 0, dst=frame)
+    for obj in objects:
+        x1, y1, _, _ = map(int, obj["bbox"])
         label = f"{obj['name']} {obj['confidence']:.2f}"
         if obj["track_id"] is not None:
             label += f" #{obj['track_id']}"
+        if obj.get("status"):
+            label += f" {obj['status']}"
         cv2.putText(frame, label, (x1, max(20, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 220, 255), 2)
     draw_hands(frame, hands)
 
@@ -65,6 +75,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
         person_model = create_model()
         hand_landmarker = create_landmarker()
         face_landmarker = create_face_landmarker()
+        reader.processing = True
         last_timestamp = 0
 
         frame_buffer = deque(maxlen=30)  # 30 frames
@@ -84,7 +95,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
 
             frame_height, frame_width = frame.shape[:2]
 
-            objects, annotated_frame = detect_objects(frame, person_model)
+            objects, _ = detect_objects(frame, person_model)
             people = [
                 obj
                 for obj in objects
@@ -99,9 +110,14 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
             last_timestamp = timestamp
             hands = detect_hands(frame, hand_landmarker, timestamp)
             faces = assign_faces(detect_faces(frame, face_landmarker, timestamp), people, frame.shape)
-            reader.update_detections(objects, hands)
-            frame = annotated_frame
-            draw_hands(frame, hands)
+            for drink in drinks:
+                drink['status'] = 'ID unknown' if drink.get('identity_uncertain') else ''
+            for person_id in identities.unreviewed_uncertain(people):
+                log_event({'event_type': 'identity_unknown', 'zone': f'person_{person_id}',
+                           'track_id': person_id, 'duration': 0.0}, frame, frame_buffer, "data/events.db")
+            for face in faces.values():
+                for index in (1, 33, 263):
+                    cv2.circle(frame, (int(face[index].x * frame_width), int(face[index].y * frame_height)), 3, (255, 255, 0), -1)
 
             for hand in hands.hand_landmarks:
                 # normalize wrist coords
@@ -140,31 +156,52 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
             for drink in drinks:
                 drink_id = drink['track_id']
                 touching = drink_contacts.get(drink_id, set())
-                unknown_contact = None in touching or any(p['track_id'] in touching and p.get('identity_uncertain') for p in people)
+                uncertain_people = {p['track_id'] for p in people if p.get('identity_uncertain')}
+                unknown_contact = None in touching or bool(touching & uncertain_people)
                 touching.discard(None)
-                touching -= {p['track_id'] for p in people if p.get('identity_uncertain')}
+                touching -= uncertain_people
                 x1, y1, x2, y2 = drink['bbox']
                 point = ((x1 + x2) / 2, (y1 + y2) / 2)
                 attention = {p['track_id']: attention_for_drink(faces.get(p['track_id']), p, point, frame.shape[:2]) for p in people}
-                if drink.get('identity_uncertain') and drink_id not in unknown_contacts:
-                    event_types = ['drink_identity_unknown']
-                    unknown_contacts.add(drink_id)
-                else:
-                    event_types = []
+                event_types = []
                 # Never inherit ownership from a visually ambiguous match.
                 if drink.get('identity_uncertain') and drink_id not in reset_drinks:
+                    event_types.append('drink_identity_unknown')
                     drink_rules.drinks.pop(drink_id, None)
                     reset_drinks.add(drink_id)
-                event_types.extend(drink_rules.update(drink_id, touching, bartender_ids, attention, visible))
+                event_types.extend(drink_rules.update(
+                    drink_id, touching, bartender_ids, attention, visible, uncertain_people, unknown_contact))
                 if unknown_contact and drink_id not in unknown_contacts:
                     event_types.append('contact_unknown')
                     unknown_contacts.add(drink_id)
-                elif not unknown_contact and not drink.get('identity_uncertain'):
+                elif not unknown_contact:
                     unknown_contacts.discard(drink_id)
+                drink_state = drink_rules.drinks[drink_id]
+                owner = drink_state['owner']
+                label = drink_overlay(owner, attention.get(owner), drink_state['alerts'],
+                                      drink.get('identity_uncertain'), unknown_contact)
+                cv2.putText(frame, label, (int(x1), min(frame_height - 5, int(y2) + 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 220, 255), 1)
                 for event_type in set(event_types):
                     event = {'event_type': event_type, 'zone': f'drink_{drink_id}',
                              'track_id': next(iter(touching)) if len(touching) == 1 else 0, 'duration': 0.0}
                     log_event(event, frame, frame_buffer, "data/events.db")
+
+            suspicious_ids = set(rules.triggered)
+            for state in drink_rules.drinks.values():
+                suspicious_ids.update(person for person, alert in state['alerts'].items() if alert == 'suspicious_contact')
+            for person in (obj for obj in objects if obj["class_id"] == 0):
+                person_id = person['track_id']
+                suspicious = person_id in suspicious_ids and person_id not in bartender_ids
+                person['color'] = person_color(person_id in bartender_ids, suspicious)
+                labels = []
+                if person_id in bartender_ids:
+                    labels.append('bartender')
+                if person.get('identity_uncertain'):
+                    labels.append('ID unknown')
+                if suspicious:
+                    labels.append('suspicious')
+                person['status'] = ' '.join(labels)
+            draw_detections(frame, objects, hands)
 
             # Draw the configured zones
             for zone_name, polygon in rules.zones.items():
@@ -181,7 +218,9 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                     2,
                 )
 
-            if frame_callback is None:
+            if frame_callback is not None:
+                frame_callback(frame)
+            else:
                 cv2.imshow("Bar Surveillance", frame)
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break

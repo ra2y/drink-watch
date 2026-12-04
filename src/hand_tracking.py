@@ -1,4 +1,4 @@
-import urllib.request
+from model_download import download_model
 from pathlib import Path
 
 import cv2
@@ -33,8 +33,7 @@ CONNECTIONS = [
 
 def create_landmarker():
     if not MODEL_PATH.exists():
-        MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+        download_model(MODEL_URL, MODEL_PATH)
     options = mp.tasks.vision.HandLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(MODEL_PATH)),
         running_mode=mp.tasks.vision.RunningMode.VIDEO,

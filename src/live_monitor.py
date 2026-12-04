@@ -46,7 +46,7 @@ class CameraReader:
         self.ready = threading.Condition()
         self.stopped = threading.Event()
         self.frame = None
-        self.detections = None
+        self.processing = False
         self.error = None
         self.thread = threading.Thread(target=self.run, daemon=True)
 
@@ -69,12 +69,8 @@ class CameraReader:
                         self.error = 'Could not read a frame from the camera.'
                     break
                 received = True
-                if self.frame_callback is not None:
-                    preview = frame.copy()
-                    detections = self.detections
-                    if detections is not None and time.monotonic() - detections[2] < 1:
-                        self.draw_detections(preview, *detections[:2])
-                    self.frame_callback(preview)
+                if self.frame_callback is not None and not self.processing:
+                    self.frame_callback(frame)
                 with self.ready:
                     self.frame = frame
                     self.ready.notify()
@@ -92,9 +88,6 @@ class CameraReader:
                 raise RuntimeError(self.error)
             frame, self.frame = self.frame, None
             return frame
-
-    def update_detections(self, objects, hands):
-        self.detections = (objects, hands, time.monotonic())
 
     def close(self):
         self.stopped.set()

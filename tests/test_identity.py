@@ -19,3 +19,5 @@ class IdentityTests(unittest.TestCase):
         again = {'track_id': 7, 'bbox': (0, 0, 20, 20)}
         identities.update(frame, [again])
         self.assertTrue(again['identity_uncertain'])
+        self.assertEqual(identities.unreviewed_uncertain([returned]), [first['track_id']])
+        self.assertEqual(identities.unreviewed_uncertain([again]), [])

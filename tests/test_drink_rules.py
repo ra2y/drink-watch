@@ -36,3 +36,33 @@ class DrinkRuleTests(unittest.TestCase):
         self.assertEqual(rules.update(1, {4}, set(), {}, {2, 4}), ['attention_unknown'])
         rules.update(2, {1, 2}, {1}, {}, {1, 2})
         self.assertIn('ownership_unknown', rules.update(2, set(), {1}, {}, {1, 2}))
+
+    def test_ambiguous_pass_clears_owner_and_uncertain_person_does_not_keep_drink(self):
+        rules = DrinkRules()
+        rules.update(1, {1, 2}, {1}, {}, {1, 2})
+        rules.update(1, {2}, {1}, {}, {1, 2})
+        rules.update(1, {2, 3}, set(), {2: True}, {2, 3})
+        events = rules.update(1, {2, 3, 4}, set(), {2: True}, {2, 3, 4})
+        self.assertIn('ownership_unknown', events)
+        self.assertIsNone(rules.drinks[1]['owner'])
+        rules.update(1, {3}, set(), {2: True}, {2, 3})
+        self.assertIsNone(rules.drinks[1]['owner'])
+        self.assertNotIn('suspicious_contact', rules.drinks[1]['alerts'].values())
+
+        rules.update(5, {1, 8}, {1}, {}, {1, 8})
+        rules.update(5, {8}, {1}, {}, {1, 8})
+        self.assertEqual(rules.drinks[5]['owner'], 8)
+        events = rules.update(5, {8}, set(), {8: True}, {8}, uncertain_people={8})
+        self.assertIn('ownership_unknown', events)
+        self.assertIsNone(rules.drinks[5]['owner'])
+        self.assertNotIn('suspicious_contact', events)
+
+    def test_recipient_letting_go_cancels_the_pass_and_keeps_the_owner(self):
+        rules = DrinkRules()
+        rules.update(1, {1, 2}, {1}, {}, {1, 2})
+        rules.update(1, {2}, {1}, {}, {1, 2})
+        rules.update(1, {2, 3}, set(), {2: True}, {2, 3})
+        events = rules.update(1, {2}, set(), {2: True}, {2, 3})
+        self.assertEqual(rules.drinks[1]['owner'], 2)
+        self.assertIsNone(rules.drinks[1]['handoff'])
+        self.assertNotIn('ownership_unknown', events)

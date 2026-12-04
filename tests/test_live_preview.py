@@ -14,12 +14,26 @@ import main
 class LivePreviewTest(unittest.TestCase):
     def test_preview_draws_objects_and_hands(self):
         frame = np.zeros((80, 100, 3), dtype=np.uint8)
-        objects = [{"bbox": (5, 30, 60, 70), "name": "person", "confidence": 0.9, "track_id": 2}]
+        objects = [{"bbox": (5, 30, 60, 70), "name": "person", "confidence": 0.9, "track_id": 2, "mask": np.array([[15, 35], [40, 35], [25, 60]], dtype=np.float32)}]
         hands = object()
         with patch.object(main, "draw_hands") as draw:
             main.draw_detections(frame, objects, hands)
             draw.assert_called_once_with(frame, hands)
-        self.assertTrue(frame.any())
+        self.assertTrue(frame[40, 25].any())
+        self.assertFalse(frame[65, 55].any())
+
+    def test_preview_colors_people_by_state(self):
+        frame = np.zeros((80, 100, 3), dtype=np.uint8)
+        objects = []
+        for x, color in [(5, (0, 255, 0)), (35, (255, 0, 0)), (65, (0, 0, 255))]:
+            objects.append({'bbox': (x, 30, x + 20, 60), 'name': 'person', 'confidence': 0.9,
+                            'track_id': x, 'mask': np.array([[x, 30], [x + 20, 30], [x + 20, 60], [x, 60]], dtype=np.float32),
+                            'color': color})
+        with patch.object(main, 'draw_hands'):
+            main.draw_detections(frame, objects, object())
+        self.assertEqual(tuple(frame[45, 15]), (0, 89, 0))
+        self.assertEqual(tuple(frame[45, 45]), (89, 0, 0))
+        self.assertEqual(tuple(frame[45, 75]), (0, 0, 89))
 
     def test_camera_warms_up_after_first_read_fails(self):
         received = threading.Event()

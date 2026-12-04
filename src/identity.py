@@ -9,6 +9,7 @@ class PersonIdentities:
         self.gallery = {}
         self.classes = {}
         self.uncertain = {}
+        self.reported = set()
         self.next_id = 1
         self.frame_number = 0
 
@@ -49,6 +50,15 @@ class PersonIdentities:
                 self.classes[identity] = person.get('class_id')
             person['track_id'] = identity
             person['identity_uncertain'] = uncertain
+
+    def unreviewed_uncertain(self, people):
+        fresh = []
+        for person in people:
+            identity = person['track_id']
+            if person.get('identity_uncertain') and identity not in self.reported:
+                self.reported.add(identity)
+                fresh.append(identity)
+        return fresh
 
 
 class DrinkIdentities(PersonIdentities):

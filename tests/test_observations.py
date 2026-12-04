@@ -12,5 +12,7 @@ class ObservationsTests(unittest.TestCase):
         self.assertTrue(bartender(person, zone))
         person['mask'][:, 1] -= 40
         self.assertFalse(bartender(person, zone))
+        reaching = {'mask': np.array([[10, 0], [30, 0], [10, 40], [30, 40], [18, 90], [22, 90]], dtype=np.float32)}
+        self.assertFalse(bartender(reaching, zone))
         drink = {'track_id': 9, 'mask': np.array([[10, 10], [20, 10], [20, 20], [10, 20]], dtype=np.float32)}
         self.assertEqual(contacts([(3, [(15, 15)])], [drink]), {9: {3}})

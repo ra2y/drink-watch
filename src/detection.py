@@ -28,7 +28,7 @@ def detect_objects(frame, model):
                  "mask": result.masks.xy[index] if result.masks is not None else None}
             )
 
-    return objects, result.plot()
+    return objects, result.plot(boxes=False)
 
 
 def create_model():

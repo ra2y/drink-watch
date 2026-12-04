@@ -31,6 +31,25 @@ class MonitorTests(unittest.TestCase):
             monitor.thread.join(1)
             self.assertEqual(calls, [0, 1])
 
+    def test_processing_does_not_publish_unprocessed_camera_frames(self):
+        from live_monitor import CameraReader
+        from unittest.mock import Mock
+        read = threading.Event()
+        stop = threading.Event()
+        def camera_read():
+            read.set()
+            stop.set()
+            return True, object()
+        camera = Mock()
+        camera.read.side_effect = camera_read
+        callback = Mock()
+        reader = CameraReader(camera, None, callback, Mock())
+        reader.processing = True
+        reader.start()
+        self.assertTrue(read.wait(1))
+        reader.close()
+        callback.assert_not_called()
+
     def test_blocked_camera_read_does_not_publish_after_stop(self):
         from live_monitor import CameraReader
         from unittest.mock import Mock

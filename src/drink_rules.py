@@ -5,34 +5,61 @@ class DrinkRules:
     def __init__(self):
         self.drinks = {}
 
-    def update(self, drink_id, contacts, bartenders, attention, visible_people):
-        state = self.drinks.setdefault(drink_id, {'owner': None, 'previous': set(), 'handoff': None, 'alerts': {}})
-        contacts, bartenders = set(contacts), set(bartenders)
-        owner = state['owner']
+    def update(self, drink_id, contacts, bartenders, attention, visible_people,
+               uncertain_people=(), ambiguous=False):
+        state = self.drinks.setdefault(
+            drink_id, {'owner': None, 'handoff': None, 'alerts': {}})
+        contacts = set(contacts) - set(uncertain_people)
+        bartenders, visible_people = set(bartenders), set(visible_people)
+        uncertain_people = set(uncertain_people)
         events = []
-        previous = state['previous']
-        handoff = state['handoff']
-        if handoff and handoff[0] not in contacts:
-            giver, recipient = handoff
-            if recipient in contacts:
-                state['owner'] = recipient
-                owner = recipient
-            else:
-                state['owner'] = None
-                owner = None
-                events.append('ownership_unknown')
+        if state['owner'] in uncertain_people:
+            state['owner'] = None
             state['handoff'] = None
+            events.append('ownership_unknown')
+
+        def clear_owner():
+            pending = state['handoff'] is not None or state['owner'] is not None
+            state['handoff'] = None
+            state['owner'] = None
+            if pending and 'ownership_unknown' not in events:
+                events.append('ownership_unknown')
+
+        handoff = state['handoff']
+        if ambiguous and handoff:
+            clear_owner()
+        elif handoff:
+            giver, recipient, giver_is_bartender = handoff
+            giver_ok = giver_is_bartender or giver not in visible_people or attention.get(giver) is True
+            if not giver_is_bartender and giver in contacts and attention.get(giver) is not True:
+                state['handoff'] = None
+            elif contacts == {giver, recipient}:
+                if not giver_ok:
+                    state['handoff'] = None
+            elif contacts == {recipient} and giver_ok:
+                state['owner'] = recipient
+                state['handoff'] = None
+            elif contacts == {recipient} or contacts == {giver}:
+                state['handoff'] = None
+            else:
+                clear_owner()
+
+        owner = state['owner']
         givers = contacts & bartenders
         if owner in contacts and attention.get(owner) is True:
             givers.add(owner)
         recipients = contacts - givers
-        if len(givers) == 1 and len(recipients) == 1:
-            giver, recipient = next(iter(givers)), next(iter(recipients))
-            if giver not in previous or recipient not in previous:
-                state['handoff'] = (giver, recipient)
+        if state['handoff'] is None and not ambiguous and len(givers) == 1 and len(recipients) == 1:
+            giver = next(iter(givers))
+            state['handoff'] = (giver, next(iter(recipients)), giver in bartenders)
+        elif len(givers) >= 1 and len(recipients) > 1:
+            clear_owner()
+
+        owner = state['owner']
         alerts = {}
         for person in contacts - bartenders:
-            if person == owner or (state['handoff'] and person == state['handoff'][1]):
+            handoff = state['handoff']
+            if person == owner or (handoff and person == handoff[1]):
                 continue
             if owner is None:
                 kind = 'ownership_unknown'
@@ -43,8 +70,7 @@ class DrinkRules:
             else:
                 continue
             alerts[person] = kind
-            if state['alerts'].get(person) != kind:
+            if state['alerts'].get(person) != kind and kind not in events:
                 events.append(kind)
         state['alerts'] = alerts
-        state['previous'] = contacts
         return events
