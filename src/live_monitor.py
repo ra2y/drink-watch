@@ -38,9 +38,8 @@ class LiveMonitor:
 
 
 class CameraReader:
-    def __init__(self, camera, stop_event, frame_callback, draw_detections, recorder=None):
+    def __init__(self, camera, stop_event, frame_callback, draw_detections):
         self.camera = camera
-        self.recorder = recorder
         self.stop_event = stop_event
         self.frame_callback = frame_callback
         self.draw_detections = draw_detections
@@ -73,8 +72,6 @@ class CameraReader:
                     break
                 received = True
                 captured_at = time.monotonic()
-                if self.recorder is not None:
-                    self.recorder.add_frame(frame, captured_at)
                 if self.frame_callback is not None and not self.processing:
                     self.frame_callback(frame)
                 with self.ready:

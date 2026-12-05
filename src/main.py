@@ -70,7 +70,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
         lambda event_id, frame, frames: attach_clip(event_id, frames, db_directory),
         lambda event, frame: log_event(event, frame, [], db_directory),
     )
-    reader = CameraReader(camera, stop_event, frame_callback, draw_detections, recorder)
+    reader = CameraReader(camera, stop_event, frame_callback, draw_detections)
     hand_landmarker = None
     face_landmarker = None
     try:
@@ -94,6 +94,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
 
 
             recorder.reserve(reader.frame_time)
+            events = []
             frame_height, frame_width = frame.shape[:2]
 
             objects, _ = detect_objects(frame, person_model)
@@ -115,8 +116,8 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
             for drink in drinks:
                 drink['status'] = 'ID unknown' if drink.get('identity_uncertain') else ''
             for person_id in identities.unreviewed_uncertain(people):
-                recorder.record({'event_type': 'identity_unknown', 'zone': f'person_{person_id}',
-                                 'track_id': person_id, 'duration': 0.0}, frame, reader.frame_time)
+                events.append({'event_type': 'identity_unknown', 'zone': f'person_{person_id}',
+                               'track_id': person_id, 'duration': 0.0})
             for face, pose in faces.values():
                 for index in (1, 33, 263):
                     cv2.circle(frame, (int(face[index].x * frame_width), int(face[index].y * frame_height)), 3, (255, 255, 0), -1)
@@ -151,7 +152,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
             for person_id, points in zone_hands.items():
                 event = rules.check_hands(person_id, points)
                 if event is not None:
-                    recorder.record(event, frame, reader.frame_time)
+                    events.append(event)
             rules.retain({p['track_id'] for p in people if p['track_id'] not in bartender_ids}, set(zone_hands))
             drink_contacts = contacts(hand_points, drinks)
             visible = {p['track_id'] for p in people}
@@ -185,12 +186,12 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 for event_type in set(event_types):
                     event = {'event_type': event_type, 'zone': f'drink_{drink_id}',
                              'track_id': next(iter(touching)) if len(touching) == 1 else 0, 'duration': 0.0}
-                    recorder.record(event, frame, reader.frame_time)
+                    events.append(event)
 
             for drink_id in drink_rules.missing({drink['track_id'] for drink in drinks}):
                 event = {'event_type': 'ownership_unknown', 'zone': f'drink_{drink_id}',
                          'track_id': 0, 'duration': 0.0}
-                recorder.record(event, frame, reader.frame_time)
+                events.append(event)
 
             suspicious_ids = set(rules.triggered)
             for state in drink_rules.drinks.values():
@@ -224,6 +225,9 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                     2,
                 )
 
+            recorder.add_frame(frame, reader.frame_time)
+            for event in events:
+                recorder.record(event, frame, reader.frame_time)
             recorder.release()
             if frame_callback is not None:
                 frame_callback(frame)
