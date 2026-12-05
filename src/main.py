@@ -1,67 +1,32 @@
 from argparse import ArgumentParser
+from pathlib import Path
+import time
 
 import cv2
-import numpy as np
-import time
-from rule_engine import ZoneRules
-from drink_rules import DrinkRules
-from identity import PersonIdentities, DrinkIdentities
-from attention import create_face_landmarker, detect_faces, assign_faces, attention_for_drink
-from observations import bartender, contacts
-from preview_state import drink_overlay, person_color
-from zones import ZoneFile
-from live_monitor import CameraReader
-from event_logger import log_event, attach_clip
+
 from clip_recorder import ClipRecorder
 from database import initialize_database
-from pathlib import Path
-from detection import create_model, detect_objects
-from hand_tracking import create_landmarker, detect_hands, draw_hands
-
-
-
-# Connects hand to people detected by YOLO #YOUONLYLIVEONCE!
-def get_hand_owner(wrist_pt, people):
-    matches = [person for person in people if person.get("mask") is not None
-               and cv2.pointPolygonTest(person["mask"], wrist_pt, False) >= 0]
-    return matches[0]["track_id"] if len(matches) == 1 else None
-
-
-
-def draw_detections(frame, objects, hands):
-    overlay = frame.copy()
-    for obj in objects:
-        mask = obj.get("mask")
-        if mask is not None and len(mask) >= 3:
-            color = obj.get("color", (0, 220, 255))
-            cv2.fillPoly(overlay, [np.asarray(mask, dtype=np.int32)], color)
-    cv2.addWeighted(overlay, 0.35, frame, 0.65, 0, dst=frame)
-    for obj in objects:
-        x1, y1, _, _ = map(int, obj["bbox"])
-        label = f"{obj['name']} {obj['confidence']:.2f}"
-        if obj["track_id"] is not None:
-            label += f" #{obj['track_id']}"
-        if obj.get("status"):
-            label += f" {obj['status']}"
-        cv2.putText(frame, label, (x1, max(20, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 220, 255), 2)
-    draw_hands(frame, hands)
+from detection import DEVICE, create_model
+from event_logger import attach_clip, log_event
+from frame_analysis import (
+    PROFILE_WARMUP_FRAMES,
+    FrameAnalyzer,
+    draw_detections,
+    format_profile_summary,
+)
+from hand_tracking import create_landmarker
+from attention import create_face_landmarker
+from live_monitor import CameraReader
+from zones import ZoneFile
 
 
 def main(camera_index=1, frame_callback=None, stop_event=None):
     db_directory = Path("data/events.db")
-
     db_directory.parent.mkdir(parents=True, exist_ok=True)
     initialize_database(db_directory)
 
     zone_file = ZoneFile("config/zones.json")
-    rules = ZoneRules()
-    rules.set_zones(zone_file.refresh())
-    drink_rules = DrinkRules()
-    identities = PersonIdentities()
-    drink_identities = DrinkIdentities()
-    unknown_contacts = set()
     camera = cv2.VideoCapture(camera_index)
-
     if not camera.isOpened():
         camera.release()
         raise SystemExit(f"DA CAM IS NOT ON! Camera Index: {camera_index}.")
@@ -73,162 +38,43 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
     reader = CameraReader(camera, stop_event, frame_callback, draw_detections)
     hand_landmarker = None
     face_landmarker = None
+    analyzer = None
+    profile_samples = []
+    warmup_frames = PROFILE_WARMUP_FRAMES
+    profile_started = time.monotonic()
     try:
         reader.start()
+        startup_started = time.perf_counter()
         person_model = create_model()
         hand_landmarker = create_landmarker()
         face_landmarker = create_face_landmarker()
+        analyzer = FrameAnalyzer(zone_file, person_model, hand_landmarker,
+                                 face_landmarker, recorder)
         reader.processing = True
-        last_timestamp = 0
-
+        print(f"[startup] models ready in {time.perf_counter() - startup_started:.1f}s; "
+              f"YOLO device={DEVICE or 'auto'}")
 
         while stop_event is None or not stop_event.is_set():
-            zones = zone_file.refresh()
-            if zones is not None:
-                rules.set_zones(zones)
             frame = reader.next_frame()
             if frame is None:
                 if reader.stopped.is_set():
                     break
                 continue
 
+            frame, timings = analyzer.process(frame, reader.frame_time)
+            if warmup_frames:
+                warmup_frames -= 1
+            else:
+                profile_samples.append(timings)
 
-            recorder.reserve(reader.frame_time)
-            events = []
-            frame_height, frame_width = frame.shape[:2]
+            now = time.monotonic()
+            if now - profile_started >= 10:
+                summary = format_profile_summary(profile_samples, DEVICE)
+                if summary:
+                    print(summary)
+                profile_samples.clear()
+                profile_started = now
 
-            objects, _ = detect_objects(frame, person_model)
-            people = [
-                obj
-                for obj in objects
-                if obj["class_id"] == 0 and obj["track_id"] is not None
-            ]
-            identities.update(frame, people)
-            drinks = [obj for obj in objects if obj["class_id"] in (39, 40, 41) and obj["track_id"] is not None]
-            drink_identities.update(frame, drinks)
-            bartender_ids = {p["track_id"] for p in people if bartender(p, rules.zones.get("bartender_zone"))}
-            hand_points = []
-            zone_hands = {}
-            timestamp = max(int(time.monotonic() * 1000), last_timestamp + 1)
-            last_timestamp = timestamp
-            hands = detect_hands(frame, hand_landmarker, timestamp)
-            faces = assign_faces(detect_faces(frame, face_landmarker, timestamp), people, frame.shape)
-            for drink in drinks:
-                drink['status'] = 'ID unknown' if drink.get('identity_uncertain') else ''
-            for person_id in identities.unreviewed_uncertain(people):
-                events.append({'event_type': 'identity_unknown', 'zone': f'person_{person_id}',
-                               'track_id': person_id, 'duration': 0.0})
-            for face, pose in faces.values():
-                for index in (1, 33, 263):
-                    cv2.circle(frame, (int(face[index].x * frame_width), int(face[index].y * frame_height)), 3, (255, 255, 0), -1)
-
-            for hand in hands.hand_landmarks:
-                # normalize wrist coords
-                wrist_x = int(hand[0].x * frame_width)
-                wrist_y = int(hand[0].y * frame_height)
-
-                # normalize fingertip coords
-                finger_x = int(hand[8].x * frame_width)
-                finger_y = int(hand[8].y * frame_height)
-
-                owner_id = get_hand_owner((wrist_x, wrist_y), people)
-                points = [(int(hand[i].x * frame_width), int(hand[i].y * frame_height)) for i in (4, 8, 12, 16, 20)]
-                hand_points.append((owner_id, points))
-                if owner_id is not None and owner_id not in bartender_ids:
-                    zone_hands.setdefault(owner_id, []).append((finger_x, finger_y))
-
-                    cv2.putText(
-                        frame,
-                        f"Person {owner_id}",
-                        (finger_x, finger_y - 20),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.6,
-                        (0, 255, 0),
-                        2,
-                    )
-
-                cv2.circle(frame, (finger_x, finger_y), 6, (0, 0, 255), -1)
-
-            for person_id, points in zone_hands.items():
-                event = rules.check_hands(person_id, points)
-                if event is not None:
-                    events.append(event)
-            rules.retain({p['track_id'] for p in people if p['track_id'] not in bartender_ids}, set(zone_hands))
-            drink_contacts = contacts(hand_points, drinks)
-            visible = {p['track_id'] for p in people}
-            for drink in drinks:
-                drink_id = drink['track_id']
-                touching = drink_contacts.get(drink_id, set())
-                uncertain_people = {p['track_id'] for p in people if p.get('identity_uncertain')}
-                unknown_contact = None in touching or bool(touching & uncertain_people)
-                touching.discard(None)
-                touching -= uncertain_people
-                x1, y1, x2, y2 = drink['bbox']
-                point = ((x1 + x2) / 2, (y1 + y2) / 2)
-                attention = {p['track_id']: attention_for_drink(faces[p['track_id']][0], p, point, frame.shape[:2], faces[p['track_id']][1]) if p['track_id'] in faces and faces[p['track_id']][1] is not None else None for p in people}
-                event_types = []
-                # Never inherit ownership from a visually ambiguous match.
-                if drink.get('identity_uncertain') and drink.get('identity_new_track'):
-                    event_types.append('drink_identity_unknown')
-                    drink_rules.drinks.pop(drink_id, None)
-                event_types.extend(drink_rules.update(
-                    drink_id, touching, bartender_ids, attention, visible, uncertain_people, unknown_contact))
-                if unknown_contact and drink_id not in unknown_contacts:
-                    event_types.append('contact_unknown')
-                    unknown_contacts.add(drink_id)
-                elif not unknown_contact:
-                    unknown_contacts.discard(drink_id)
-                drink_state = drink_rules.drinks[drink_id]
-                owner = drink_state['owner']
-                label = drink_overlay(owner, attention.get(owner), drink_state['alerts'],
-                                      drink.get('identity_uncertain'), unknown_contact)
-                cv2.putText(frame, label, (int(x1), min(frame_height - 5, int(y2) + 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 220, 255), 1)
-                for event_type in set(event_types):
-                    event = {'event_type': event_type, 'zone': f'drink_{drink_id}',
-                             'track_id': next(iter(touching)) if len(touching) == 1 else 0, 'duration': 0.0}
-                    events.append(event)
-
-            for drink_id in drink_rules.missing({drink['track_id'] for drink in drinks}):
-                event = {'event_type': 'ownership_unknown', 'zone': f'drink_{drink_id}',
-                         'track_id': 0, 'duration': 0.0}
-                events.append(event)
-
-            suspicious_ids = set(rules.triggered)
-            for state in drink_rules.drinks.values():
-                suspicious_ids.update(person for person, alert in state['alerts'].items() if alert == 'suspicious_contact')
-            for person in (obj for obj in objects if obj["class_id"] == 0):
-                person_id = person['track_id']
-                suspicious = person_id in suspicious_ids and person_id not in bartender_ids
-                person['color'] = person_color(person_id in bartender_ids, suspicious)
-                labels = []
-                if person_id in bartender_ids:
-                    labels.append('bartender')
-                if person.get('identity_uncertain'):
-                    labels.append('ID unknown')
-                if suspicious:
-                    labels.append('suspicious')
-                person['status'] = ' '.join(labels)
-            draw_detections(frame, objects, hands)
-
-            # Draw the configured zones
-            for zone_name, polygon in rules.zones.items():
-                cv2.polylines(frame, [polygon], True, (255, 0, 0), 2)
-
-                x, y = polygon[0]
-                cv2.putText(
-                    frame,
-                    zone_name,
-                    (x, y - 10),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.6,
-                    (255, 0, 0),
-                    2,
-                )
-
-            recorder.add_frame(frame, reader.frame_time)
-            for event in events:
-                recorder.record(event, frame, reader.frame_time)
-            recorder.release()
             if frame_callback is not None:
                 frame_callback(frame)
             else:
@@ -236,7 +82,12 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
     finally:
+        summary = format_profile_summary(profile_samples, DEVICE)
+        if summary:
+            print(summary)
         try:
+            if analyzer is not None:
+                analyzer.close()
             if hand_landmarker is not None:
                 hand_landmarker.close()
             if face_landmarker is not None:
@@ -249,7 +100,6 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
                 camera.release()
                 if frame_callback is None:
                     cv2.destroyAllWindows()
-
 
 
 if __name__ == "__main__":

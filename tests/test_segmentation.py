@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from main import get_hand_owner
+from frame_analysis import get_hand_owner
 
 
 class SegmentationTests(unittest.TestCase):

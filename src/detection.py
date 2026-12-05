@@ -15,6 +15,7 @@ def detect_objects(frame, model):
         device=DEVICE,
     )[0]
     objects = []
+    masks = result.masks.xy if result.masks is not None else None
 
     # print each detected object's class, confidence, bounds, and tracking ID.
     if result.boxes is not None:
@@ -28,10 +29,17 @@ def detect_objects(frame, model):
             objects.append(
                 {"bbox": (x1, y1, x2, y2), "track_id": track_id, "class_id": class_id,
                  "name": name, "confidence": confidence,
-                 "mask": result.masks.xy[index] if result.masks is not None else None}
+                 "mask": masks[index] if masks is not None else None}
             )
 
-    return objects, result.plot(boxes=False)
+    return objects
+
+
+def synchronize_device():
+    if torch.backends.mps.is_available():
+        torch.mps.synchronize()
+    elif torch.cuda.is_available():
+        torch.cuda.synchronize()
 
 
 def create_model():
