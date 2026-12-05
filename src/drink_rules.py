@@ -11,7 +11,7 @@ class DrinkRules:
     def missing(self, visible_drinks):
         unknown = []
         now = time.monotonic()
-        for drink_id, state in self.drinks.items():
+        for drink_id, state in list(self.drinks.items()):
             if drink_id in visible_drinks:
                 state.pop('missing_since', None)
             else:
@@ -22,6 +22,8 @@ class DrinkRules:
                     state['handoff'] = None
                     unknown.append(drink_id)
                 state['alerts'] = {}
+                if now - missing_since > DRINK_DROPOUT_TOLERANCE:
+                    self.drinks.pop(drink_id)
         return unknown
 
     def update(self, drink_id, contacts, bartenders, attention, visible_people,
@@ -33,6 +35,8 @@ class DrinkRules:
         bartenders, visible_people = set(bartenders), set(visible_people)
         uncertain_people = set(uncertain_people)
         events = []
+        state['recent_alerts'] = {key: seen for key, seen in state['recent_alerts'].items()
+                                  if now - seen <= 1.0}
         if state['owner'] in uncertain_people:
             state['owner'] = None
             state['handoff'] = None

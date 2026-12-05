@@ -9,15 +9,36 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import main
+import frame_analysis
 
 
 class LivePreviewTest(unittest.TestCase):
+    def test_camera_reader_error_is_reported_after_stop(self):
+        from unittest.mock import Mock
+        reader = Mock()
+        reader.stopped = threading.Event()
+        reader.stopped.set()
+        reader.error = 'Could not read a frame from the camera.'
+        reader.next_frame.return_value = None
+        analyzer = Mock()
+        with patch.object(main.cv2, 'VideoCapture') as camera, \
+             patch.object(main, 'initialize_database'), \
+             patch.object(main, 'ClipRecorder'), \
+             patch.object(main, 'CameraReader', return_value=reader), \
+             patch.object(main, 'create_model'), \
+             patch.object(main, 'create_landmarker'), \
+             patch.object(main, 'create_face_landmarker'), \
+             patch.object(main, 'FrameAnalyzer', return_value=analyzer):
+            camera.return_value.isOpened.return_value = True
+            with self.assertRaisesRegex(RuntimeError, 'Could not read a frame'):
+                main.main(frame_callback=lambda frame: None)
+
     def test_preview_draws_objects_and_hands(self):
         frame = np.zeros((80, 100, 3), dtype=np.uint8)
         objects = [{"bbox": (5, 30, 60, 70), "name": "person", "confidence": 0.9, "track_id": 2, "mask": np.array([[15, 35], [40, 35], [25, 60]], dtype=np.float32)}]
         hands = object()
-        with patch.object(main, "draw_hands") as draw:
-            main.draw_detections(frame, objects, hands)
+        with patch.object(frame_analysis, "draw_hands") as draw:
+            frame_analysis.draw_detections(frame, objects, hands)
             draw.assert_called_once_with(frame, hands)
         self.assertTrue(frame[40, 25].any())
         self.assertFalse(frame[65, 55].any())
@@ -29,8 +50,8 @@ class LivePreviewTest(unittest.TestCase):
             objects.append({'bbox': (x, 30, x + 20, 60), 'name': 'person', 'confidence': 0.9,
                             'track_id': x, 'mask': np.array([[x, 30], [x + 20, 30], [x + 20, 60], [x, 60]], dtype=np.float32),
                             'color': color})
-        with patch.object(main, 'draw_hands'):
-            main.draw_detections(frame, objects, object())
+        with patch.object(frame_analysis, 'draw_hands'):
+            frame_analysis.draw_detections(frame, objects, object())
         self.assertEqual(tuple(frame[45, 15]), (0, 89, 0))
         self.assertEqual(tuple(frame[45, 45]), (89, 0, 0))
         self.assertEqual(tuple(frame[45, 75]), (0, 0, 89))

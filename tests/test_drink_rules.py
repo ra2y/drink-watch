@@ -44,16 +44,14 @@ class DrinkRuleTests(unittest.TestCase):
             rules.update(1, {2}, {1}, {}, {1, 2})
             self.assertEqual(rules.missing(set()), [])
             self.assertEqual(rules.missing(set()), [1])
-        self.assertIsNone(rules.drinks[1]['owner'])
-        self.assertIsNone(rules.drinks[1]['handoff'])
+        self.assertNotIn(1, rules.drinks)
         with patch('drink_rules.time.monotonic', side_effect=[2, 2.1, 2.2, 3.3, 4.4]):
             rules.update(2, {1, 2}, {1}, {}, {1, 2})
             rules.update(2, {2}, {1}, {}, {1, 2})
             rules.update(2, {3}, set(), {}, {3})
             self.assertEqual(rules.missing(set()), [])
             self.assertEqual(rules.missing(set()), [2])
-        self.assertIsNone(rules.drinks[2]['owner'])
-        self.assertEqual(rules.drinks[2]['alerts'], {})
+        self.assertNotIn(2, rules.drinks)
 
     def test_disappeared_drink_owner_is_unknown_when_drink_returns(self):
         from unittest.mock import patch
@@ -65,7 +63,7 @@ class DrinkRuleTests(unittest.TestCase):
         with patch('drink_rules.time.monotonic', side_effect=[0, 1.1]):
             self.assertEqual(rules.missing(set()), [])
             self.assertEqual(rules.missing(set()), [1])
-        self.assertIsNone(rules.drinks[1]['owner'])
+        self.assertNotIn(1, rules.drinks)
         self.assertEqual(rules.update(1, {3}, set(), {}, {3}), ['ownership_unknown'])
 
     def test_handoff_is_unknown_when_bartender_leaves_view(self):

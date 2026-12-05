@@ -23,7 +23,7 @@ DATABASE = ROOT / "data/events.db"
 ZONE_FILE = ROOT / "config/zones.json"
 sys.path.insert(0, str(ROOT / "src"))
 from database import initialize_database
-from event_store import read_events, mark_reviewed
+from event_store import count_events, event_summary, event_types, read_events, mark_reviewed
 from zones import save_zones as write_zones
 
 
@@ -144,8 +144,8 @@ def playable_video(path, modified):
 
 
 @st.cache_data(max_entries=1, show_spinner=False)
-def load_events(modified):
-    return read_events(DATABASE)
+def load_events(modified, kind, start_date, end_date, offset):
+    return read_events(DATABASE, kind, start_date, end_date, limit=5, offset=offset)
 
 
 def database_version():
@@ -185,28 +185,30 @@ def main():
             return
 
         initialize_database(DATABASE)
-        events = load_events(database_version())
-        if events.empty:
+        total, awaiting = event_summary(DATABASE)
+        if not total:
             st.info("No events have been logged yet.")
             return
 
-        st.caption(f"{len(events)} events · {int(events.reviewed.ne(1).sum())} awaiting review")
-
-        events["timestamp"] = pd.to_datetime(events.timestamp, format="%Y%m%d_%H%M%S", errors="coerce")
+        st.caption(f"{total} events · {awaiting} awaiting review")
         with st.container(border=True):
             st.subheader("Event log")
             left, right = st.columns(2)
-            kind = left.selectbox("Event type", sorted(events.event_type.unique()), index=None,
+            kind = left.selectbox("Event type", event_types(DATABASE), index=None,
                                   placeholder="All event types")
             dates = right.date_input("Date range", value=())
-            if kind is not None:
-                events = events[events.event_type == kind]
-            if dates:
-                events = events[events.timestamp.dt.date.between(dates[0], dates[-1])]
-            if events.empty:
+            start_date, end_date = (dates[0], dates[-1]) if len(dates) == 2 else (None, None)
+            filtered_count = count_events(DATABASE, kind, start_date, end_date)
+            if not filtered_count:
                 st.info("No events match these filters.")
                 return
 
+            page_count = max(1, (filtered_count + 4) // 5)
+            page = st.number_input("Page", min_value=1, max_value=page_count, value=1, step=1,
+                                   disabled=page_count == 1,
+                                   key=f"event_page_{kind}_{start_date}_{end_date}")
+            events = load_events(database_version(), kind, start_date, end_date, (page - 1) * 5)
+            events["timestamp"] = pd.to_datetime(events.timestamp, format="%Y%m%d_%H%M%S", errors="coerce")
             previews = []
             for value in events.snapshot_path:
                 path = media_path(value)
@@ -221,9 +223,6 @@ def main():
                     lambda value: value.replace("_", " ").title() if isinstance(value, str) else value
                 )
             table["reviewed"] = table.reviewed.map({True: "Reviewed", False: "Awaiting review"})
-            page_count = max(1, (len(table) + 4) // 5)
-            page = st.number_input("Page", min_value=1, max_value=page_count, value=1, step=1, disabled=page_count == 1)
-            table = table.iloc[(page - 1) * 5:page * 5]
             st.dataframe(table, hide_index=True, width="stretch", height=220,
                          column_order=["timestamp", "event_type", "zone", "reviewed"],
                          column_config={"snapshot": st.column_config.ImageColumn("Snapshot"), "id": "Event ID",

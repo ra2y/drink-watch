@@ -151,3 +151,19 @@ class EventRecordingTests(unittest.TestCase):
                 with self.assertRaises(sqlite3.OperationalError):
                     action()
                 self.assertFalse(path.exists())
+
+    def test_event_queries_filter_and_page_in_database(self):
+        from datetime import date
+        from event_store import count_events, read_events
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / 'events.db'
+            initialize_database(database)
+            with sqlite3.connect(database) as connection:
+                connection.executemany(
+                    'INSERT INTO events (timestamp, event_type) VALUES (?, ?)',
+                    [('20261201_120000', 'drink'), ('20261202_120000', 'drink'),
+                     ('20261202_130000', 'intrusion')])
+            self.assertEqual(count_events(database, 'drink', date(2026, 12, 2), date(2026, 12, 2)), 1)
+            page = read_events(database, 'drink', limit=1, offset=1)
+            self.assertEqual(page.event_type.tolist(), ['drink'])
+            self.assertEqual(page.timestamp.tolist(), ['20261201_120000'])

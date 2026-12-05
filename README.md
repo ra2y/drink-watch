@@ -4,6 +4,14 @@ Drink Watch is a prototype computer vision monitoring system for a bar or drink 
 
 Alerts are review cues of theft, tampering, intent, or unsafe behavior. Person reidentification, drink identity, attention, and hand to drink contact need human review.
 
+## Documentation
+
+- [Monitoring requirements](docs/monitoring-requirements.md) records the agreed behavior and current validation limits.
+- [Footage evaluation](docs/footage-evaluation.md) explains the annotation format, evaluation command, metrics, and evidence requirements.
+- [Footage sources](docs/footage-sources.md) lists public clips and datasets for smoke testing, with access and representativeness limits.
+- [Camera tracking research](docs/camera-tracking-research.md) summarizes tracking options and practical evaluation recommendations.
+- [Glossary](GLOSSARY.md) defines the project's monitoring terms.
+
 ## Requirements
 
 - Python 3.10 or another version supported by the pinned dependencies.
