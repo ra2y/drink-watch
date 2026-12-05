@@ -1,6 +1,8 @@
 from ultralytics import YOLO
 import torch
 
+DEVICE = "mps" if torch.backends.mps.is_available() else None
+
 
 def detect_objects(frame, model):
     # ensure tracking persists
@@ -10,6 +12,7 @@ def detect_objects(frame, model):
         tracker="bytetrack.yaml",
         verbose=False,
         classes=[0, 39, 40, 41],
+        device=DEVICE,
     )[0]
     objects = []
 
