@@ -13,6 +13,22 @@ from webrtc_preview import PreviewPeer, PreviewTrack
 
 
 class PreviewTests(unittest.TestCase):
+    def test_preview_track_waits_for_a_fresh_processed_frame(self):
+        async def run():
+            monitor = SimpleNamespace(frame=np.zeros((32, 48, 3), dtype=np.uint8))
+            track = PreviewTrack(monitor)
+            try:
+                await track.recv()
+                next_frame = asyncio.create_task(track.recv())
+                await asyncio.sleep(0.08)
+                self.assertFalse(next_frame.done())
+                monitor.frame = np.full((32, 48, 3), 200, dtype=np.uint8)
+                frame = await asyncio.wait_for(next_frame, 1)
+                self.assertGreater(frame.to_ndarray(format='bgr24').mean(), 150)
+            finally:
+                track.stop()
+        asyncio.run(run())
+
     def test_preview_track_generates_monitor_frame(self):
         async def run():
             monitor = SimpleNamespace(frame=np.full((32, 48, 3), 160, dtype=np.uint8))

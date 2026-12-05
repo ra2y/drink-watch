@@ -9,12 +9,15 @@ class PreviewTrack(VideoStreamTrack):
     def __init__(self, monitor):
         super().__init__()
         self.monitor = monitor
+        self.last_frame = None
 
     async def recv(self):
         pts, time_base = await self.next_timestamp()
-        while self.monitor.frame is None:
+        while self.monitor.frame is None or self.monitor.frame is self.last_frame:
             await asyncio.sleep(0.03)
-        frame = VideoFrame.from_ndarray(self.monitor.frame, format='bgr24')
+        image = self.monitor.frame
+        self.last_frame = image
+        frame = VideoFrame.from_ndarray(image, format='bgr24')
         frame.pts, frame.time_base = pts, time_base
         return frame
 
