@@ -22,6 +22,14 @@ For an evaluation file, write the report to a path:
 python3 src/evaluate_footage.py data/footage-evaluation.json --output data/footage-report.json
 ```
 
+To measure the full frame-analysis pipeline on a recorded clip, run:
+
+```sh
+python3 src/benchmark_video.py data/clips/<clip>.mp4
+```
+
+This reports startup and first-frame time, wall throughput, and warmup-excluded per-stage processing time on the current hardware. Run it with the deployed models and configuration. It measures runtime only; it does not create annotations or establish detection, identity, attention, contact, handoff, or incident accuracy.
+
 ## Observation format
 
 Each session has a unique `session_id`, `split` (`tuning` or `held_out`), and these arrays:
