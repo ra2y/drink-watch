@@ -191,7 +191,7 @@ def main():
         </style>
         """, unsafe_allow_html=True)
     st.title("Drink Watch")
-    page = st.sidebar.radio("Page", ["Log and event details", "Live camera"])
+    page = st.radio("Page", ["Log and event details", "Live camera"], horizontal=True, label_visibility="collapsed")
     if page == "Live camera":
         with st.container(border=True):
             live_view()
