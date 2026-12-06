@@ -9,6 +9,10 @@ Alerts are review cues of theft, tampering, intent, or unsafe behavior. Person r
 - [Monitoring requirements](docs/monitoring-requirements.md) records the agreed behavior and current validation limits.
 - [Footage evaluation](docs/footage-evaluation.md) explains the annotation format, evaluation command, metrics, and evidence requirements.
 - [Footage sources](docs/footage-sources.md) lists public clips and datasets for smoke testing, with access and representativeness limits.
+- [GROUND dataset guide](docs/ground-dataset.md) explains how to use the external copy, its splits and annotations, and evaluation limits.
+- [Face and interaction datasets](docs/face-and-interaction-datasets.md) surveys public video datasets for social scenes, faces, gaze and drink actions.
+- [Additional dataset candidates](docs/additional-dataset-candidates.md) assesses whether candidate datasets can close drink identity, drink-relative attention, and end-to-end validation gaps.
+- [Downloaded dataset inventory](docs/downloaded-datasets.md) records the datasets stored on the external USB drives, their contents, and use limits.
 - [Camera tracking research](docs/camera-tracking-research.md) summarizes tracking options and practical evaluation recommendations.
 - [Glossary](GLOSSARY.md) defines the project's monitoring terms.
 
