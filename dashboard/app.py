@@ -30,6 +30,14 @@ from zones import save_zones as write_zones
 from live_monitor import LiveMonitor
 from webrtc_preview import PreviewPeer
 
+def event_category(event_type, zone):
+    if isinstance(zone, str) and zone.startswith("drink_"):
+        return "Drink"
+    if event_type == "zone_intrusion" or zone in {"till", "till_zone"}:
+        return "Till"
+    return "Person"
+
+
 @st.cache_resource
 def live_monitor():
     return LiveMonitor()
@@ -37,6 +45,16 @@ def live_monitor():
 
 def save_zones(zones, width, height):
     write_zones(zones, ZONE_FILE, width, height)
+
+
+def detection_legend():
+    st.markdown('''
+        <div style="display:flex;gap:1rem;flex-wrap:wrap;font-size:.85rem">
+          <span><span style="color:#00ff00">●</span> Bartender</span>
+          <span><span style="color:#ff0000">●</span> Suspicious activity / zone intrusion</span>
+          <span><span style="color:#0000ff">●</span> Other person</span>
+        </div>
+        ''', unsafe_allow_html=True)
 
 
 @st.cache_data(ttl=10, show_spinner=False)
@@ -66,6 +84,7 @@ def live_view():
         index = camera.selectbox("Camera", list(names), format_func=lambda i: names[i], disabled=running, key="camera")
     else:
         index = camera.number_input("Camera index", min_value=0, value=1, step=1, disabled=running)
+    detection_legend()
     if running:
         if st.button("Stopping camera…" if monitor.stop_event.is_set() else "Stop camera", disabled=monitor.stop_event.is_set()):
             monitor.stop()
@@ -145,7 +164,7 @@ def playable_video(path, modified):
 
 @st.cache_data(max_entries=1, show_spinner=False)
 def load_events(modified, kind, start_date, end_date, offset):
-    return read_events(DATABASE, kind, start_date, end_date, limit=5, offset=offset)
+    return read_events(DATABASE, kind, start_date, end_date, limit=10, offset=offset)
 
 
 def database_version():
@@ -172,11 +191,13 @@ def main():
         </style>
         """, unsafe_allow_html=True)
     st.title("Drink Watch")
-    workspace, details, camera_panel = st.columns([1.5, 1, 0.8], gap="medium")
-    with camera_panel:
+    page = st.sidebar.radio("Page", ["Log and event details", "Live camera"])
+    if page == "Live camera":
         with st.container(border=True):
             live_view()
+        return
 
+    workspace, details = st.columns([1.5, 1], gap="medium")
     st.session_state.event_database_version = database_version()
     watch_events()
     with workspace:
@@ -203,11 +224,10 @@ def main():
                 st.info("No events match these filters.")
                 return
 
-            page_count = max(1, (filtered_count + 4) // 5)
-            page = st.number_input("Page", min_value=1, max_value=page_count, value=1, step=1,
-                                   disabled=page_count == 1,
-                                   key=f"event_page_{kind}_{start_date}_{end_date}")
-            events = load_events(database_version(), kind, start_date, end_date, (page - 1) * 5)
+            page_count = max(1, (filtered_count + 9) // 10)
+            page_key = f"event_page_{kind}_{start_date}_{end_date}"
+            page = min(st.session_state.get(page_key, 1), page_count)
+            events = load_events(database_version(), kind, start_date, end_date, (page - 1) * 10)
             events["timestamp"] = pd.to_datetime(events.timestamp, format="%Y%m%d_%H%M%S", errors="coerce")
             previews = []
             for value in events.snapshot_path:
@@ -216,20 +236,36 @@ def main():
                     previews.append(thumbnail(path, path.stat().st_mtime_ns) if path else None)
                 except (OSError, ValueError):
                     previews.append(None)
-            events = events.assign(snapshot=previews, reviewed=events.reviewed.eq(1))
+            events = events.assign(snapshot=previews)
             table = events.copy()
-            for column in ("event_type", "zone"):
-                table[column] = table[column].map(
-                    lambda value: value.replace("_", " ").title() if isinstance(value, str) else value
-                )
-            table["reviewed"] = table.reviewed.map({True: "Reviewed", False: "Awaiting review"})
-            st.dataframe(table, hide_index=True, width="stretch", height=220,
-                         column_order=["timestamp", "event_type", "zone", "reviewed"],
+            table["event_type"] = [event_category(event_type, zone)
+                                   for event_type, zone in zip(table.event_type, table.zone)]
+            table["track_id"] = table["track_id"].map(lambda value: "Unknown" if value == 0 else value)
+            table["status"] = table.suspicious.map({1: "Suspicious", 0: "Not suspicious"}).fillna("Unreviewed")
+            table_style = table.style.apply(
+                lambda row: [
+                    "background-color: #f8d7da" if row.suspicious == 1 else
+                    "background-color: #d1e7dd" if row.suspicious == 0 else
+                    "background-color: #fff"
+                    for _ in row
+                ], axis=1).set_properties(**{"text-align": "center"}).set_table_styles(
+                    [{"selector": "th", "props": [("text-align", "center")]}])
+            st.dataframe(table_style,
+                         hide_index=True, width="stretch", height=min(420, 39 * (len(table) + 1)),
+                         column_order=["timestamp", "event_type", "track_id", "status"],
                          column_config={"snapshot": st.column_config.ImageColumn("Snapshot"), "id": "Event ID",
-                                        "timestamp": st.column_config.DatetimeColumn("Recorded", format="MMM D, YYYY · h:mm a"),
-                                        "event_type": "Event type", "zone": "Zone", "track_id": "Person ID",
-                                        "duration": st.column_config.NumberColumn("Duration", format="%.1f s"), "reviewed": "Status",
+                                        "timestamp": st.column_config.DatetimeColumn("Date", format="MMM D, YYYY · h:mm a"),
+                                        "event_type": "Drink or Till event", "track_id": "Person in question",
+                                        "duration": st.column_config.NumberColumn("Duration", format="%.1f s"), "status": "Review status",
                                         "snapshot_path": None, "clip_path": None})
+            with st.container(horizontal=True, horizontal_alignment="center", vertical_alignment="center"):
+                if st.button("←", help="Previous page", disabled=page == 1, key=f"prev_{page_key}"):
+                    st.session_state[page_key] = page - 1
+                    st.rerun()
+                st.markdown(f"Page {page} of {page_count}", width="content")
+                if st.button("→", help="Next page", disabled=page == page_count, key=f"next_{page_key}"):
+                    st.session_state[page_key] = page + 1
+                    st.rerun()
     events = events.set_index("id")
     with details:
         with st.container(border=True):
@@ -237,7 +273,8 @@ def main():
             selected = st.selectbox("Inspect event", events.index,
                                     format_func=lambda i: f"#{i} · {events.at[i, 'event_type'].replace('_', ' ').title()} · {events.at[i, 'timestamp']}")
             event = events.loc[selected]
-            st.caption(f"{'Reviewed' if event.reviewed else 'Awaiting review'} · Zone: {str(event.zone).replace('_', ' ').title()} · Person: {event.track_id} · {event.duration:.1f} s" if pd.notna(event.duration) else ("Reviewed" if event.reviewed else "Awaiting review"))
+            status = {1: "Suspicious", 0: "Not suspicious"}.get(event.suspicious, "Unreviewed")
+            st.caption(f"{status} · Zone: {str(event.zone).replace('_', ' ').title()} · Person: {event.track_id} · {event.duration:.1f} s" if pd.notna(event.duration) else status)
             clip = media_path(event.clip_path)
             if clip:
                 try:
@@ -249,8 +286,12 @@ def main():
             if event.snapshot:
                 with st.expander("View snapshot"):
                     st.image(str(media_path(event.snapshot_path)), caption=f"Snapshot from event #{selected}")
-            if st.button("Reviewed" if event.reviewed else "Mark reviewed", disabled=bool(event.reviewed), type="primary"):
-                mark_reviewed(DATABASE, selected)
+            if st.button("Mark suspicious", disabled=event.suspicious == 1):
+                mark_reviewed(DATABASE, selected, True)
+                load_events.clear()
+                st.rerun()
+            if st.button("Mark not suspicious", disabled=event.suspicious == 0):
+                mark_reviewed(DATABASE, selected, False)
                 load_events.clear()
                 st.rerun()
 

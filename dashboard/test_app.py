@@ -9,9 +9,15 @@ import imageio_ffmpeg
 
 
 from src.database import initialize_database
+from dashboard.app import event_category
 
 
 class DashboardTest(unittest.TestCase):
+    def test_event_category_uses_logged_location(self):
+        self.assertEqual(event_category("identity_unknown", "till_zone"), "Till")
+        self.assertEqual(event_category("contact_unknown", "drink_12"), "Drink")
+        self.assertEqual(event_category("identity_unknown", "person_7"), "Person")
+
     def test_live_view_accepts_a_cached_monitor_without_frame_time(self):
         source = """
 import threading
@@ -46,10 +52,10 @@ with patch.object(app, 'live_monitor', return_value=monitor), patch.object(app, 
             self.assertTrue(any("2 events · 1 awaiting review" in c.value for c in ui.caption))
             with sqlite3.connect(db) as conn:
                 self.assertEqual(conn.execute("SELECT reviewed, suspicious FROM events WHERE id = 2").fetchone(), (1, 0))
-            next(b for b in ui.button if b.label == "Mark reviewed").click().run()
+            next(b for b in ui.button if b.label == "Mark suspicious").click().run()
             self.assertFalse(ui.exception)
             with sqlite3.connect(db) as conn:
-                self.assertEqual(conn.execute("SELECT reviewed FROM events WHERE id = 1").fetchone(), (1,))
+                self.assertEqual(conn.execute("SELECT reviewed, suspicious FROM events WHERE id = 1").fetchone(), (1, 1))
 
     def test_review_filtered_event(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -83,7 +89,8 @@ with patch.object(app, 'live_monitor', return_value=monitor), patch.object(app, 
                 self.assertEqual(len(ui.get("video")), 0)
                 self.assertTrue(any(c.value == "Video unavailable" for c in ui.caption))
                 next(x for x in ui.selectbox if x.label == "Event type").select("drink").run()
-                next(b for b in ui.button if b.label == "Mark reviewed").click().run()
+                next(b for b in ui.button if b.label == "Mark not suspicious").click().run()
                 self.assertFalse(ui.exception)
-                self.assertTrue(next(b for b in ui.button if b.label == "Reviewed").disabled)
-                self.assertEqual(conn.execute("SELECT reviewed FROM events ORDER BY id").fetchall(), [(1,), (0,)])
+                self.assertTrue(next(b for b in ui.button if b.label == "Mark not suspicious").disabled)
+                self.assertEqual(conn.execute("SELECT reviewed, suspicious FROM events ORDER BY id").fetchall(),
+                                 [(1, 0), (0, None)])

@@ -41,7 +41,7 @@ def read_events(database_path, event_type=None, start_date=None, end_date=None, 
 
 def event_summary(database_path):
     with closing(sqlite3.connect(Path(database_path).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
-        return connection.execute('SELECT COUNT(*), COALESCE(SUM(reviewed != 1), 0) FROM events').fetchone()
+        return connection.execute('SELECT COUNT(*), COALESCE(SUM(suspicious IS NULL), 0) FROM events').fetchone()
 
 
 def count_events(database_path, event_type=None, start_date=None, end_date=None):
@@ -55,9 +55,10 @@ def event_types(database_path):
         return [row[0] for row in connection.execute('SELECT DISTINCT event_type FROM events ORDER BY event_type')]
 
 
-def mark_reviewed(database_path, event_id):
+def mark_reviewed(database_path, event_id, suspicious):
     with closing(sqlite3.connect(Path(database_path).resolve().as_uri() + '?mode=rw', uri=True)) as connection, connection:
-        connection.execute('UPDATE events SET reviewed = 1 WHERE id = ?', (int(event_id),))
+        connection.execute('UPDATE events SET reviewed = 1, suspicious = ? WHERE id = ?',
+                           (int(bool(suspicious)), int(event_id)))
 
 
 def update_clip(database_path, event_id, clip_path):

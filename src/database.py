@@ -18,7 +18,8 @@ def initialize_database(database_path):
                 duration REAL,
                 snapshot_path TEXT,
                 clip_path TEXT,
-                reviewed INTEGER DEFAULT 0
+                reviewed INTEGER DEFAULT 0,
+                suspicious INTEGER
             )
         """)
 
@@ -27,6 +28,8 @@ def initialize_database(database_path):
             cursor.execute("ALTER TABLE events ADD COLUMN reviewed INTEGER DEFAULT 0")
             if "suspicious" in columns:
                 cursor.execute("UPDATE events SET reviewed = 1 WHERE suspicious IS NOT NULL")
+        if "suspicious" not in columns:
+            cursor.execute("ALTER TABLE events ADD COLUMN suspicious INTEGER")
 
         connection.commit()
 
