@@ -16,6 +16,7 @@ class DashboardTest(unittest.TestCase):
     def test_event_category_uses_logged_location(self):
         self.assertEqual(event_category("identity_unknown", "till_zone"), "Till")
         self.assertEqual(event_category("contact_unknown", "drink_12"), "Drink")
+        self.assertEqual(event_category("zone_intrusion", "bartender_zone"), "Person")
         self.assertEqual(event_category("identity_unknown", "person_7"), "Person")
 
     def test_live_view_accepts_a_cached_monitor_without_frame_time(self):
