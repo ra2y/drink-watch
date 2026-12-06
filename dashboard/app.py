@@ -33,7 +33,7 @@ from webrtc_preview import PreviewPeer
 def event_category(event_type, zone):
     if isinstance(zone, str) and zone.startswith("drink_"):
         return "Drink"
-    if event_type == "zone_intrusion" or zone in {"till", "till_zone"}:
+    if zone in {"till", "till_zone"}:
         return "Till"
     return "Person"
 
@@ -197,6 +197,11 @@ def main():
             live_view()
         return
 
+    peer = st.session_state.pop("preview_peer", None)
+    if peer:
+        peer.close()
+    st.session_state.pop("preview_answer", None)
+    st.session_state.pop("preview_offer", None)
     workspace, details = st.columns([1.5, 1], gap="medium")
     st.session_state.event_database_version = database_version()
     watch_events()
