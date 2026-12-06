@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync('dashboard/zone_editor/index.html', 'utf8').split('<script>')[1].split('</script>')[0];
 const nodes = {};
 const ctx = {clearRect(){},drawImage(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},stroke(){},arc(){},fill(){}};
-for (const id of ['video','canvas','till','drink','clear','save','fullscreen','message']) nodes[id] = {className:'',textContent:'',readyState:0};
+for (const id of ['video','canvas','till','drink','clear','save','message']) nodes[id] = {className:'',textContent:'',readyState:0};
 nodes.canvas.getContext=()=>ctx;
 let listener, messages=[];
 class Peer {
@@ -17,4 +17,8 @@ vm.runInNewContext(source,{window,document,RTCPeerConnection:Peer,requestAnimati
 listener({data:{type:'streamlit:render',args:{width:100,height:100,zones:{till_zone:[[0,0],[1,0],[1,1],[0,1]],bartender_zone:[[0,0],[1,0],[1,1],[0,1]]}}}});
 nodes.save.onclick();
 assert(messages.some(message=>message.value && message.value.type==='zones'));
+nodes.drink.onclick();
+nodes.clear.onclick();
+nodes.save.onclick();
+assert.strictEqual(nodes.message.textContent,'Each zone needs four corners.');
 setImmediate(()=>assert(messages.some(message=>message.value && message.value.type==='offer')));

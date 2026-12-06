@@ -62,7 +62,7 @@ The recommended method is the dashboard editor. Start it with:
 streamlit run dashboard/app.py
 ```
 
-In **Live camera and zones**:
+On the **Live camera** page, in **Live camera and zones**:
 
 1. Select the camera index. On macOS, camera names may be listed automatically.
 2. Click **Start camera** and wait for the preview.
@@ -107,7 +107,7 @@ The monitor captures frames, runs segmentation/tracking and landmark detection, 
 streamlit run dashboard/app.py
 ```
 
-The dashboard can start and stop the monitor in the **Live camera and zones** panel. It also provides event filtering by type/date, pagination, snapshot thumbnails, clip playback, live WebRTC preview, zone editing, and a **Mark reviewed** action.
+The dashboard's **Live camera** page provides the WebRTC preview, zone editing, and controls to start and stop the monitor. The **Log and event details** page provides event filtering by type/date, pagination, snapshot thumbnails, clip playback, and review actions.
 
 If the live preview disconnects, stop and restart the camera. Direct WebRTC candidates require the browser and server to reach each other over UDP; some networks may require additional WebRTC/TURN configuration.
 
