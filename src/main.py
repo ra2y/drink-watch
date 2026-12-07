@@ -7,7 +7,6 @@ import cv2
 from clip_recorder import ClipRecorder
 from database import initialize_database
 from detection import DEVICE, create_model
-from event_logger import attach_clip, log_event
 from frame_analysis import (
     PROFILE_WARMUP_FRAMES,
     FrameAnalyzer,
@@ -31,10 +30,7 @@ def main(camera_index=1, frame_callback=None, stop_event=None):
         camera.release()
         raise SystemExit(f"DA CAM IS NOT ON! Camera Index: {camera_index}.")
 
-    recorder = ClipRecorder(
-        lambda event_id, frame, frames: attach_clip(event_id, frames, db_directory),
-        lambda event, frame: log_event(event, frame, [], db_directory),
-    )
+    recorder = ClipRecorder(database_path=db_directory)
     reader = CameraReader(camera, stop_event, frame_callback, draw_detections)
     hand_landmarker = None
     face_landmarker = None

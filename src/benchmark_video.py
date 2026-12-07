@@ -33,7 +33,7 @@ def main():
         hand_landmarker = create_landmarker()
         face_landmarker = create_face_landmarker()
         # Measure event buffering without writing benchmark artifacts.
-        recorder = ClipRecorder(lambda *_: None)
+        recorder = ClipRecorder()
         analyzer = FrameAnalyzer(ZoneFile('config/zones.json'), person_model,
                                  hand_landmarker, face_landmarker, recorder)
         startup_seconds = time.perf_counter() - startup_started

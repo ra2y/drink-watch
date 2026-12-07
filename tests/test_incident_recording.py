@@ -1,0 +1,44 @@
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from clip_recorder import ClipRecorder
+from database import initialize_database
+
+
+class IncidentRecordingTests(unittest.TestCase):
+    def test_recorder_saves_event_snapshot_and_twenty_fps_clip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / 'events.db'
+            initialize_database(database)
+            with patch('event_logger.snapshot_directory', root / 'snapshots'), \
+                    patch('event_logger.clip_directory', root / 'clips'):
+                recorder = ClipRecorder(database_path=database)
+                frame = np.zeros((16, 16, 3), dtype=np.uint8)
+                recorder.add_frame(frame, 0)
+                recorder.reserve(0)
+                recorder.record({'event_type': 'suspicious_contact', 'zone': 'drink_3',
+                                 'track_id': 4, 'duration': 0}, frame, 0)
+                recorder.close()
+
+            with sqlite3.connect(database) as connection:
+                snapshot, clip = connection.execute(
+                    'SELECT snapshot_path, clip_path FROM events').fetchone()
+            self.assertTrue(Path(snapshot).is_file())
+            self.assertTrue(Path(clip).is_file())
+            video = cv2.VideoCapture(clip)
+            self.assertEqual(video.get(cv2.CAP_PROP_FPS), 20)
+            self.assertTrue(video.read()[0])
+            video.release()
+
+
+if __name__ == '__main__':
+    unittest.main()

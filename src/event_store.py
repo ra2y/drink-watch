@@ -1,6 +1,7 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3
+from uuid import uuid4
 
 import pandas as pd
 from database import get_connection
@@ -64,3 +65,64 @@ def mark_reviewed(database_path, event_id, suspicious):
 def update_clip(database_path, event_id, clip_path):
     with closing(get_connection(database_path)) as connection, connection:
         connection.execute('UPDATE events SET clip_path = ? WHERE id = ?', (clip_path, event_id))
+
+
+def delete_events(database_path, event_id=None):
+    data = Path(database_path).parent.resolve()
+
+    def media_files(rows):
+        files = set()
+        for row in rows:
+            for value in row:
+                if not isinstance(value, str) or not value:
+                    continue
+                path = data.parent / value
+                resolved = path.resolve()
+                if (resolved.is_relative_to(data) and not path.is_symlink() and
+                        resolved.suffix.lower() in {'.jpg', '.jpeg', '.png', '.mp4', '.mov', '.avi', '.webm', '.mkv'}):
+                    files.add(resolved)
+        return files
+
+    uri = Path(database_path).resolve().as_uri() + '?mode=rw'
+    connection = sqlite3.connect(uri, uri=True)
+    staged = []
+    try:
+        connection.execute('BEGIN IMMEDIATE')
+        where, params = ('', ()) if event_id is None else (' WHERE id = ?', (int(event_id),))
+        select_media = 'SELECT snapshot_path, clip_path FROM events'
+        paths = media_files(connection.execute(select_media + where, params))
+        if event_id is None:
+            for directory, pattern in ((data / 'snapshots', '*.jpg'), (data / 'clips', '*.mp4')):
+                if not directory.is_symlink():
+                    paths.update(path for path in directory.glob(pattern)
+                                 if not path.name.startswith('.') and (path.is_file() or path.is_symlink()))
+        elif paths:
+            paths -= media_files(connection.execute(select_media + ' WHERE id != ?', params))
+
+        for path in sorted(paths):
+            temporary = path.with_name(f'.{path.name}.{uuid4().hex}.deleting')
+            path.rename(temporary)
+            staged.append((path, temporary))
+        deleted = connection.execute('DELETE FROM events' + where, params).rowcount
+        connection.commit()
+    except BaseException as error:
+        if connection.in_transaction:
+            connection.rollback()
+        restore_errors = []
+        for original, temporary in reversed(staged):
+            try:
+                temporary.rename(original)
+            except OSError as restore_error:
+                restore_errors.append(f'{temporary}: {restore_error}')
+        if restore_errors:
+            raise OSError('Event deletion failed and media restoration is incomplete: ' + '; '.join(restore_errors)) from error
+        raise
+    finally:
+        connection.close()
+
+    for _, temporary in staged:
+        try:
+            temporary.unlink()
+        except OSError as error:
+            raise OSError(f'Event rows were deleted, but media cleanup is incomplete; staged file: {temporary}') from error
+    return deleted

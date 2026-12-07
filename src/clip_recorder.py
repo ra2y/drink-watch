@@ -5,9 +5,10 @@ import threading
 
 class ClipRecorder:
     """Capture a rolling window independently of the detection frame rate."""
-    def __init__(self, save, start=None):
-        self.save = save
-        self.start = start
+    def __init__(self, save=None, start=None, database_path=None):
+        self.database_path = database_path
+        self.save = save if save is not None else self._save_event
+        self.start = start if start is not None else self._start_event
         self.frames = deque()
         self.pending = []
         self.lock = threading.Lock()
@@ -16,6 +17,17 @@ class ClipRecorder:
         self.next_sample = None
         self.last_capture = None
         self.reserved = None
+
+    def _start_event(self, event, frame):
+        if self.database_path is None:
+            return event.copy()
+        from event_logger import log_event
+        return {**event, 'id': log_event(event, frame, [], self.database_path)}
+
+    def _save_event(self, event, frame, frames):
+        if self.database_path is not None:
+            from event_logger import attach_clip
+            attach_clip(event['id'], frames, self.database_path, fps=20)
 
     def add_frame(self, frame, now):
         with self.lock:
