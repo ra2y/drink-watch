@@ -105,7 +105,7 @@ class ClipRecorder:
 
     def _save_event(self, event, frame, frames):
         if self.database_path is not None:
-            attach_clip(event['id'], frames, self.database_path, fps=20)
+            attach_clip(event['id'], frames, self.database_path, fps=5)
 
     def add_frame(self, frame, now):
         with self.lock:

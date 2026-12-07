@@ -32,7 +32,7 @@ class IncidentRecordingTests(unittest.TestCase):
                 recorder.close()
             self.assertEqual(list((root / 'clips').glob('*.mp4')), [])
 
-    def test_recorder_saves_event_snapshot_and_twenty_fps_clip(self):
+    def test_recorder_saves_event_snapshot_and_five_fps_clip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             database = root / 'events.db'
@@ -53,7 +53,7 @@ class IncidentRecordingTests(unittest.TestCase):
             self.assertTrue(Path(snapshot).is_file())
             self.assertTrue(Path(clip).is_file())
             video = cv2.VideoCapture(clip)
-            self.assertEqual(video.get(cv2.CAP_PROP_FPS), 20)
+            self.assertEqual(video.get(cv2.CAP_PROP_FPS), 5)
             self.assertTrue(video.read()[0])
             video.release()
 

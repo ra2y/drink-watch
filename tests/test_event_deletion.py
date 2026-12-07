@@ -68,6 +68,8 @@ class EventDeletionTests(unittest.TestCase):
             database = data / 'events.db'
             snapshot = snapshots / 'event.jpg'
             snapshot.touch()
+            other = snapshots / 'other.jpg'
+            other.touch()
             initialize_database(database)
             with closing(sqlite3.connect(database)) as connection, connection:
                 connection.execute(
@@ -78,17 +80,18 @@ class EventDeletionTests(unittest.TestCase):
             unlink = Path.unlink
 
             def fail_staged_unlink(path, *args, **kwargs):
-                if path.name.endswith('.deleting'):
+                if path.name.startswith('.event.jpg.') and path.name.endswith('.deleting'):
                     raise OSError('file is busy')
                 return unlink(path, *args, **kwargs)
 
             with patch.object(Path, 'unlink', fail_staged_unlink):
                 with self.assertRaisesRegex(OSError, 'rows were deleted.*staged file'):
-                    delete_events(database, 1)
+                    delete_events(database)
 
             staged = list(snapshots.glob('.*.deleting'))
             self.assertEqual(len(staged), 1)
             self.assertTrue(staged[0].is_file())
+            self.assertFalse(other.exists())
             with closing(sqlite3.connect(database)) as connection, connection:
                 self.assertEqual(connection.execute('SELECT id FROM events').fetchall(), [])
 

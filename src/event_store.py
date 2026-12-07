@@ -123,9 +123,12 @@ def delete_events(database_path, event_id=None):
     finally:
         connection.close()
 
+    cleanup_errors = []
     for _, temporary in staged:
         try:
             temporary.unlink()
         except OSError as error:
-            raise OSError(f'Event rows were deleted, but media cleanup is incomplete; staged file: {temporary}') from error
+            cleanup_errors.append(f'{temporary}: {error}')
+    if cleanup_errors:
+        raise OSError('Event rows were deleted, but media cleanup is incomplete; staged file: ' + '; '.join(cleanup_errors))
     return deleted
