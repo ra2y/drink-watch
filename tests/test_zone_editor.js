@@ -17,6 +17,12 @@ vm.runInNewContext(source,{window,document,RTCPeerConnection:Peer,requestAnimati
 listener({data:{type:'streamlit:render',args:{width:100,height:100,zones:{till_zone:[[0,0],[1,0],[1,1],[0,1]],bartender_zone:[[0,0],[1,0],[1,1],[0,1]]}}}});
 nodes.save.onclick();
 assert(messages.some(message=>message.value && message.value.type==='zones'));
+const editedZones={till_zone:[[2,2],[8,2],[8,8],[2,8]],bartender_zone:[[1,1],[9,1],[9,9],[1,9]]};
+listener({data:{type:'streamlit:render',args:{width:100,height:100,zones:editedZones}}});
+nodes.save.onclick();
+const latestSave=messages.filter(message=>message.value && message.value.type==='zones').at(-1);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(latestSave.value.zones)),editedZones,
+  'saving after refreshed zone props should persist the latest edited zones');
 nodes.drink.onclick();
 nodes.clear.onclick();
 nodes.save.onclick();

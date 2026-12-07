@@ -14,7 +14,7 @@ button.selected{background:#1769aa;border-color:#1769aa;color:#fff} #save{backgr
 <div id="message">Click four corners or drag them to edit.</div>
 <script>
 const canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
-let zones=null, selected='till_zone', dragging=null;
+let zones=null, zonesPropSignature=null, selected='till_zone', dragging=null;
 const video=document.getElementById('video');
 const peer=new RTCPeerConnection({iceServers:[]});
 let answerApplied=false;
@@ -41,7 +41,8 @@ function draw(){
  document.getElementById('drink').className=selected==='bartender_zone'?'selected':'';
 }
 window.addEventListener('message',e=>{if(e.data.type!=='streamlit:render')return; const a=e.data.args;
- if(!zones)zones=a.zones;
+ const nextZones=JSON.stringify(a.zones);
+ if(nextZones!==zonesPropSignature){zones=JSON.parse(nextZones);zonesPropSignature=nextZones}
  if(a.width&&a.height&&(canvas.width!==a.width||canvas.height!==a.height)){canvas.width=a.width;canvas.height=a.height}
  if(a.answer && !answerApplied){answerApplied=true;peer.setRemoteDescription({type:"answer",sdp:a.answer}).catch(()=>{document.getElementById("message").textContent="Could not connect live video."})}
  draw();send('streamlit:setFrameHeight',{height:document.body.scrollHeight});
