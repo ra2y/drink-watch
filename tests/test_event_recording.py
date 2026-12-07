@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import sys
 import tempfile
@@ -40,7 +41,7 @@ class EventRecordingTests(unittest.TestCase):
                             np.full((32, 32, 3), 55, dtype=np.uint8), 11)
             recorder.close()
 
-            with sqlite3.connect(database) as conn:
+            with closing(sqlite3.connect(database)) as conn, conn:
                 events = {row[0]: row[1:] for row in conn.execute(
                     'SELECT event_type, snapshot_path, clip_path FROM events')}
             self.assertEqual(set(events), {'incident_a', 'incident_b'})
@@ -66,11 +67,11 @@ class EventRecordingTests(unittest.TestCase):
             database = root / 'events.db'
             initialize_database(database)
             event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
-            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root), patch('event_logger.datetime') as clock:
+            with patch('clip_recorder.snapshot_directory', root), patch('clip_recorder.clip_directory', root), patch('clip_recorder.datetime') as clock:
                 clock.now.return_value = datetime(2026, 1, 1)
                 log_event(event, np.zeros((10, 10, 3), dtype=np.uint8), [], database)
                 log_event(event, np.full((10, 10, 3), 255, dtype=np.uint8), [], database)
-            with sqlite3.connect(database) as conn:
+            with closing(sqlite3.connect(database)) as conn, conn:
                 paths = [Path(row[0]) for row in conn.execute('SELECT snapshot_path FROM events')]
             self.assertEqual(len(set(paths)), 2)
             self.assertTrue(all(path.is_file() for path in paths))
@@ -84,9 +85,9 @@ class EventRecordingTests(unittest.TestCase):
             initialize_database(database)
             event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
             frames = [np.full((16, 16, 3), 100, dtype=np.uint8) for _ in range(3)]
-            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root):
+            with patch('clip_recorder.snapshot_directory', root), patch('clip_recorder.clip_directory', root):
                 log_event(event, frames[0], frames, database)
-            with sqlite3.connect(database) as conn:
+            with closing(sqlite3.connect(database)) as conn, conn:
                 clip = conn.execute('SELECT clip_path FROM events').fetchone()[0]
             result = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-i', clip, '-f', 'null', '-'], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -99,10 +100,10 @@ class EventRecordingTests(unittest.TestCase):
             initialize_database(database)
             event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
             frame = np.zeros((16, 16, 3), dtype=np.uint8)
-            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root):
+            with patch('clip_recorder.snapshot_directory', root), patch('clip_recorder.clip_directory', root):
                 event_id = log_event(event, frame, [], database)
                 attach_clip(event_id, [frame] * 3, database)
-            with sqlite3.connect(database) as conn:
+            with closing(sqlite3.connect(database)) as conn, conn:
                 rows = conn.execute('SELECT clip_path FROM events').fetchall()
             self.assertEqual(len(rows), 1)
             self.assertTrue(Path(rows[0][0]).is_file())
@@ -114,10 +115,10 @@ class EventRecordingTests(unittest.TestCase):
             initialize_database(database)
             event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
             frame = np.zeros((16, 16, 3), dtype=np.uint8)
-            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root), \
-                 patch('event_logger.subprocess.run', side_effect=OSError('encoder unavailable')):
+            with patch('clip_recorder.snapshot_directory', root), patch('clip_recorder.clip_directory', root), \
+                 patch('clip_recorder.subprocess.run', side_effect=OSError('encoder unavailable')):
                 log_event(event, frame, [frame], database)
-            with sqlite3.connect(database) as conn:
+            with closing(sqlite3.connect(database)) as conn, conn:
                 snapshot, clip = conn.execute('SELECT snapshot_path, clip_path FROM events').fetchone()
             self.assertTrue(Path(snapshot).is_file())
             self.assertIsNone(clip)
@@ -126,7 +127,7 @@ class EventRecordingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             event = {'event_type': 'zone_intrusion', 'zone': 'till_zone', 'track_id': 1, 'duration': 3}
-            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root), patch('event_logger.insert_event', side_effect=sqlite3.OperationalError('unavailable')):
+            with patch('clip_recorder.snapshot_directory', root), patch('clip_recorder.clip_directory', root), patch('clip_recorder.insert_event', side_effect=sqlite3.OperationalError('unavailable')):
                 with self.assertRaises(sqlite3.OperationalError):
                     log_event(event, np.zeros((10, 10, 3), dtype=np.uint8), [], root / 'events.db')
             self.assertEqual(list(root.iterdir()), [])
@@ -138,7 +139,7 @@ class EventRecordingTests(unittest.TestCase):
             def failed_write(path, frame):
                 Path(path).touch()
                 raise OSError('write failed')
-            with patch('event_logger.snapshot_directory', root), patch('event_logger.clip_directory', root), patch('event_logger.cv2.imwrite', side_effect=failed_write):
+            with patch('clip_recorder.snapshot_directory', root), patch('clip_recorder.clip_directory', root), patch('clip_recorder.cv2.imwrite', side_effect=failed_write):
                 with self.assertRaises(OSError):
                     log_event(event, np.zeros((10, 10, 3), dtype=np.uint8), [], root / 'events.db')
             self.assertEqual(list(root.iterdir()), [])
@@ -147,7 +148,7 @@ class EventRecordingTests(unittest.TestCase):
         from event_store import read_events, mark_reviewed
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'missing.db'
-            for action in (lambda: read_events(path), lambda: mark_reviewed(path, 1)):
+            for action in (lambda: read_events(path), lambda: mark_reviewed(path, 1, True)):
                 with self.assertRaises(sqlite3.OperationalError):
                     action()
                 self.assertFalse(path.exists())
@@ -158,7 +159,7 @@ class EventRecordingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / 'events.db'
             initialize_database(database)
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection, connection:
                 connection.executemany(
                     'INSERT INTO events (timestamp, event_type) VALUES (?, ?)',
                     [('20261201_120000', 'drink'), ('20261202_120000', 'drink'),

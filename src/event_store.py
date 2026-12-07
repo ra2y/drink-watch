@@ -64,7 +64,7 @@ def mark_reviewed(database_path, event_id, suspicious):
 
 def update_clip(database_path, event_id, clip_path):
     with closing(get_connection(database_path)) as connection, connection:
-        connection.execute('UPDATE events SET clip_path = ? WHERE id = ?', (clip_path, event_id))
+        return connection.execute('UPDATE events SET clip_path = ? WHERE id = ?', (clip_path, event_id)).rowcount
 
 
 def delete_events(database_path, event_id=None):
@@ -101,7 +101,10 @@ def delete_events(database_path, event_id=None):
 
         for path in sorted(paths):
             temporary = path.with_name(f'.{path.name}.{uuid4().hex}.deleting')
-            path.rename(temporary)
+            try:
+                path.rename(temporary)
+            except FileNotFoundError:
+                continue
             staged.append((path, temporary))
         deleted = connection.execute('DELETE FROM events' + where, params).rowcount
         connection.commit()

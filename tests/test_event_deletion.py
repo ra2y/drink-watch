@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import sys
 import tempfile
@@ -11,6 +12,22 @@ from event_store import delete_events
 
 
 class EventDeletionTests(unittest.TestCase):
+    def test_missing_media_does_not_prevent_deletion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / 'data'
+            data.mkdir()
+            database = data / 'events.db'
+            initialize_database(database)
+            with closing(sqlite3.connect(database)) as connection, connection:
+                connection.execute(
+                    "INSERT INTO events (timestamp, event_type, snapshot_path) "
+                    "VALUES ('20261201_120000', 'drink', ?)",
+                    (str(data / 'missing.jpg'),),
+                )
+            self.assertEqual(delete_events(database, 1), 1)
+            with closing(sqlite3.connect(database)) as connection, connection:
+                self.assertEqual(connection.execute('SELECT id FROM events').fetchall(), [])
+
     def test_failed_row_delete_restores_staged_media(self):
         with tempfile.TemporaryDirectory() as directory:
             data = Path(directory) / 'data'
@@ -24,7 +41,7 @@ class EventDeletionTests(unittest.TestCase):
             snapshot.touch()
             clip.touch()
             initialize_database(database)
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection, connection:
                 connection.execute(
                     "INSERT INTO events (timestamp, event_type, snapshot_path, clip_path) "
                     "VALUES ('20261201_120000', 'drink', ?, ?)",
@@ -40,7 +57,7 @@ class EventDeletionTests(unittest.TestCase):
 
             self.assertTrue(snapshot.is_file())
             self.assertTrue(clip.is_file())
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection, connection:
                 self.assertEqual(connection.execute('SELECT id FROM events').fetchall(), [(1,)])
 
     def test_media_cleanup_failure_reports_staged_file_after_row_delete(self):
@@ -52,7 +69,7 @@ class EventDeletionTests(unittest.TestCase):
             snapshot = snapshots / 'event.jpg'
             snapshot.touch()
             initialize_database(database)
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection, connection:
                 connection.execute(
                     "INSERT INTO events (timestamp, event_type, snapshot_path) "
                     "VALUES ('20261201_120000', 'drink', ?)", (str(snapshot),),
@@ -72,7 +89,7 @@ class EventDeletionTests(unittest.TestCase):
             staged = list(snapshots.glob('.*.deleting'))
             self.assertEqual(len(staged), 1)
             self.assertTrue(staged[0].is_file())
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection, connection:
                 self.assertEqual(connection.execute('SELECT id FROM events').fetchall(), [])
 
 

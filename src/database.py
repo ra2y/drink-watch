@@ -1,9 +1,10 @@
 import sqlite3
+from contextlib import closing
 
 
 def initialize_database(database_path):
 
-    with sqlite3.connect(database_path) as connection:
+    with closing(sqlite3.connect(database_path)) as connection, connection:
 
         cursor = connection.cursor()
         cursor.execute("BEGIN IMMEDIATE")

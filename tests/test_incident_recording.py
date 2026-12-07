@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import sys
 import tempfile
@@ -11,16 +12,33 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from clip_recorder import ClipRecorder
 from database import initialize_database
+from event_store import delete_events
 
 
 class IncidentRecordingTests(unittest.TestCase):
+    def test_deleted_event_does_not_leave_late_clip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = root / 'events.db'
+            initialize_database(database)
+            with patch('clip_recorder.snapshot_directory', root / 'snapshots'), \
+                    patch('clip_recorder.clip_directory', root / 'clips'):
+                recorder = ClipRecorder(database_path=database)
+                frame = np.zeros((16, 16, 3), dtype=np.uint8)
+                recorder.add_frame(frame, 0)
+                recorder.record({'event_type': 'suspicious_contact', 'zone': 'drink_3',
+                                 'track_id': 4, 'duration': 0}, frame, 0)
+                self.assertEqual(delete_events(database, 1), 1)
+                recorder.close()
+            self.assertEqual(list((root / 'clips').glob('*.mp4')), [])
+
     def test_recorder_saves_event_snapshot_and_twenty_fps_clip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             database = root / 'events.db'
             initialize_database(database)
-            with patch('event_logger.snapshot_directory', root / 'snapshots'), \
-                    patch('event_logger.clip_directory', root / 'clips'):
+            with patch('clip_recorder.snapshot_directory', root / 'snapshots'), \
+                    patch('clip_recorder.clip_directory', root / 'clips'):
                 recorder = ClipRecorder(database_path=database)
                 frame = np.zeros((16, 16, 3), dtype=np.uint8)
                 recorder.add_frame(frame, 0)
@@ -29,7 +47,7 @@ class IncidentRecordingTests(unittest.TestCase):
                                  'track_id': 4, 'duration': 0}, frame, 0)
                 recorder.close()
 
-            with sqlite3.connect(database) as connection:
+            with closing(sqlite3.connect(database)) as connection, connection:
                 snapshot, clip = connection.execute(
                     'SELECT snapshot_path, clip_path FROM events').fetchone()
             self.assertTrue(Path(snapshot).is_file())
