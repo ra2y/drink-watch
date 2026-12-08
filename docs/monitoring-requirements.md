@@ -34,6 +34,7 @@ This document records the behavior agreed for the camera monitoring system. It d
 - Show the processed camera frame with the segmentation and observations actually used by the rules, rather than bounding boxes or detections from a different frame.
 - Color bartender masks green, other people blue, and a non-bartender with an active suspicious alert red. Uncertain cases alone do not turn a person red.
 - Display useful identifiers and rule state, including unknown values, and make suspicious and uncertain events available for review.
+- Selecting an event row opens its details and video. Background updates preserve the selected event, including when its row moves off the current page; changing filters or pages selects the first event in the new view.
 
 ## Validation and implementation limits
 

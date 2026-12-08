@@ -95,3 +95,49 @@ with patch.object(app, 'live_monitor', return_value=monitor), patch.object(app, 
                 self.assertTrue(next(b for b in ui.button if b.label == "Mark not suspicious").disabled)
                 self.assertEqual(conn.execute("SELECT reviewed, suspicious FROM events ORDER BY id").fetchall(),
                                  [(1, 0), (0, None)])
+
+    def test_row_selection_stays_pinned_until_view_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dashboard = root / "dashboard"
+            dashboard.mkdir()
+            (root / "data").mkdir()
+            (root / "src").mkdir()
+            for name in ("database.py", "zones.py", "live_monitor.py", "event_store.py", "webrtc_preview.py"):
+                (root / "src" / name).write_bytes((Path("src") / name).read_bytes())
+            app = dashboard / "app.py"
+            app.write_bytes(Path(__file__).with_name("app.py").read_bytes())
+            db = root / "data/events.db"
+            initialize_database(db)
+            clip = root / "data/selected.mp4"
+            subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi",
+                            "-i", "color=size=64x64:rate=1", "-t", "1", "-c:v", "mpeg4",
+                            str(clip)], check=True)
+            with sqlite3.connect(db) as conn:
+                conn.execute(
+                    "INSERT INTO events (id, timestamp, event_type, zone, track_id, duration, clip_path) VALUES (1, '20261203_005532', 'drink', 'drink_1', 1, 2, 'data/selected.mp4')")
+                conn.execute(
+                    "INSERT INTO events (id, timestamp, event_type, zone, track_id, duration) VALUES (2, '20261204_005532', 'drink', 'drink_1', 1, 2)")
+            ui = AppTest.from_file(str(app), default_timeout=60).run()
+            self.assertFalse(ui.exception)
+            ui.session_state["event_table"] = {"selection": {"rows": [1]}}
+            ui.run()
+            self.assertEqual(ui.session_state["selected_event_id"], 1)
+            self.assertEqual(len(ui.get("video")), 1)
+
+            with sqlite3.connect(db) as conn:
+                conn.executemany(
+                    "INSERT INTO events (id, timestamp, event_type, zone, track_id, duration) VALUES (?, '20261205_005532', ?, 'drink_1', 1, 2)",
+                    [(event_id, "drink") for event_id in range(3, 14)] +
+                    [(event_id, "till") for event_id in range(14, 25)])
+                conn.commit()
+            ui.run()
+            self.assertFalse(ui.exception)
+            self.assertEqual(ui.session_state["selected_event_id"], 1)
+            self.assertTrue(any("Event #1" in item.value for item in ui.caption))
+            self.assertEqual(len(ui.get("video")), 1)
+
+            next(item for item in ui.selectbox if item.label == "Event type").select("till").run()
+            self.assertEqual(ui.session_state["selected_event_id"], 24)
+            next(item for item in ui.button if item.label == "→").click().run()
+            self.assertEqual(ui.session_state["selected_event_id"], 14)

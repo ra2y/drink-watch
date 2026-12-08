@@ -23,7 +23,7 @@ DATABASE = ROOT / "data/events.db"
 ZONE_FILE = ROOT / "config/zones.json"
 sys.path.insert(0, str(ROOT / "src"))
 from database import initialize_database
-from event_store import count_events, event_summary, event_types, read_events, mark_reviewed
+from event_store import count_events, event_summary, event_types, read_event, read_events, mark_reviewed
 from zones import save_zones as write_zones
 
 
@@ -212,7 +212,10 @@ def main():
     st.session_state.pop("preview_answer", None)
     st.session_state.pop("preview_offer", None)
     workspace, details = st.columns([1.5, 1], gap="medium")
-    st.session_state.event_database_version = database_version()
+    current_database_version = database_version()
+    if st.session_state.get("event_database_version") != current_database_version:
+        st.session_state.pop("event_table", None)
+        st.session_state.event_database_version = current_database_version
     watch_events()
     with workspace:
         if not DATABASE.exists():
@@ -242,6 +245,11 @@ def main():
             page_key = f"event_page_{kind}_{start_date}_{end_date}"
             page = min(st.session_state.get(page_key, 1), page_count)
             events = load_events(database_version(), kind, start_date, end_date, (page - 1) * 10)
+            view = (kind, start_date, end_date, page)
+            if st.session_state.get("event_view") != view:
+                st.session_state.event_view = view
+                st.session_state.selected_event_id = int(events.iloc[0].id)
+                st.session_state.pop("event_table", None)
             events["timestamp"] = pd.to_datetime(events.timestamp, format="%Y%m%d_%H%M%S", errors="coerce")
             previews = []
             for value in events.snapshot_path:
@@ -262,7 +270,10 @@ def main():
                     "color: #166534; font-weight: 500" if status == "Not suspicious" else
                     "color: #57534e"
                 ), subset=["status"])
-            st.dataframe(table_style,
+            selected_rows = events.index[events.id == st.session_state.selected_event_id]
+            selection_default = {"selection": {"rows": [int(selected_rows[0])]}} if len(selected_rows) else None
+            selection = st.dataframe(table_style, key="event_table", on_select="rerun",
+                         selection_mode="single-row", selection_default=selection_default,
                          hide_index=True, width="stretch", height=min(420, 39 * (len(table) + 1)),
                          column_order=["timestamp", "event_type", "track_id", "status"],
                          column_config={"snapshot": st.column_config.ImageColumn("Snapshot"), "id": "Event ID",
@@ -270,6 +281,8 @@ def main():
                                         "event_type": "Drink or Till event", "track_id": "Person in question",
                                         "duration": st.column_config.NumberColumn("Duration", format="%.1f s"), "status": "Review status",
                                         "snapshot_path": None, "clip_path": None})
+            if selection.selection.rows:
+                st.session_state.selected_event_id = int(events.iloc[selection.selection.rows[0]].id)
             with st.container(horizontal=True, horizontal_alignment="center", vertical_alignment="center"):
                 if st.button("←", help="Previous page", disabled=page == 1, key=f"prev_{page_key}"):
                     st.session_state[page_key] = page - 1
@@ -278,15 +291,18 @@ def main():
                 if st.button("→", help="Next page", disabled=page == page_count, key=f"next_{page_key}"):
                     st.session_state[page_key] = page + 1
                     st.rerun()
-    events = events.set_index("id")
+    event_id = st.session_state.selected_event_id
+    selected_rows = events.loc[events.id == event_id]
+    event = selected_rows.iloc[0] if not selected_rows.empty else read_event(DATABASE, event_id)
+    if event is None:
+        event_id = int(events.iloc[0].id)
+        st.session_state.selected_event_id = event_id
+        event = events.iloc[0]
     with details:
         with st.container(border=True):
             st.subheader("Event details")
-            selected = st.selectbox("Inspect event", events.index,
-                                    format_func=lambda i: f"#{i} · {events.at[i, 'event_type'].replace('_', ' ').title()} · {events.at[i, 'timestamp']}")
-            event = events.loc[selected]
             status = {1: "Suspicious", 0: "Not suspicious"}.get(event.suspicious, "Unreviewed")
-            st.caption(f"{status} · Zone: {str(event.zone).replace('_', ' ').title()} · Person: {event.track_id} · {event.duration:.1f} s" if pd.notna(event.duration) else status)
+            st.caption(f"Event #{event_id} · {status} · Zone: {str(event.zone).replace('_', ' ').title()} · Person: {event.track_id} · {event.duration:.1f} s" if pd.notna(event.duration) else f"Event #{event_id} · {status}")
             clip = media_path(event.clip_path)
             if clip:
                 try:
@@ -295,15 +311,16 @@ def main():
                     st.warning("This video could not be prepared for playback.")
             else:
                 st.caption("Video unavailable")
-            if event.snapshot:
+            snapshot = media_path(event.snapshot_path)
+            if snapshot:
                 with st.expander("View snapshot"):
-                    st.image(str(media_path(event.snapshot_path)), caption=f"Snapshot from event #{selected}")
+                    st.image(str(snapshot), caption=f"Snapshot from event #{event_id}")
             if st.button("Mark suspicious", disabled=event.suspicious == 1):
-                mark_reviewed(DATABASE, selected, True)
+                mark_reviewed(DATABASE, event_id, True)
                 load_events.clear()
                 st.rerun()
             if st.button("Mark not suspicious", disabled=event.suspicious == 0):
-                mark_reviewed(DATABASE, selected, False)
+                mark_reviewed(DATABASE, event_id, False)
                 load_events.clear()
                 st.rerun()
 

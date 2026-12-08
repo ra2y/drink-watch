@@ -40,6 +40,12 @@ def read_events(database_path, event_type=None, start_date=None, end_date=None, 
                                  connection, params=values)
 
 
+def read_event(database_path, event_id):
+    with closing(sqlite3.connect(Path(database_path).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
+        rows = pd.read_sql_query('SELECT * FROM events WHERE id = ?', connection, params=(event_id,))
+    return None if rows.empty else rows.iloc[0]
+
+
 def event_summary(database_path):
     with closing(sqlite3.connect(Path(database_path).resolve().as_uri() + '?mode=ro', uri=True)) as connection:
         return connection.execute('SELECT COUNT(*), COALESCE(SUM(suspicious IS NULL), 0) FROM events').fetchone()
