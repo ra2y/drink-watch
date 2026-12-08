@@ -1,3 +1,6 @@
 [server]
 fileWatcherType = "watchdog"
 runOnSave = true
+
+[client]
+toolbarMode = "minimal"

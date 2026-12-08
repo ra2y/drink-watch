@@ -78,6 +78,11 @@ def live_view():
     monitor = live_monitor()
     running = monitor.thread is not None and monitor.thread.is_alive()
     st.subheader("Live camera and zones")
+    st.markdown(
+        f'<div class="camera-status {"is-live" if running else "is-idle"}">'
+        f'<span class="camera-status-dot"></span>{"Camera active" if running else "Camera stopped"}</div>',
+        unsafe_allow_html=True,
+    )
     camera = st.container()
     names = camera_names()
     if names:
@@ -182,12 +187,16 @@ def main():
     st.set_page_config(page_title="Drink Watch", layout="wide")
     st.markdown("""
         <style>
-        .block-container { max-width: none; padding: 3rem clamp(1rem, 2vw, 2rem) 1rem; }
-        h1 { font-size: 2rem !important; letter-spacing: -0.035em; padding-bottom: 0.15rem; }
-        h3 { letter-spacing: -0.02em; }
-        [data-testid="stMetric"] { background: rgba(128,128,128,.05); border: 1px solid rgba(128,128,128,.15); border-radius: 10px; padding: 14px 18px; }
-        [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 14px; }
+        .block-container { max-width: 1600px; padding: 2rem 1.5rem 1.5rem; }
+        h1 { font-size: 2rem !important; letter-spacing: -0.025em; padding-bottom: 0.25rem; }
+        h3 { letter-spacing: 0; }
+        [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 12px; border-color: rgba(28, 25, 23, .12); }
         [data-testid="stDataFrame"] { border-radius: 8px; overflow: hidden; }
+        [data-testid="stRadio"] label { font-size: .9rem; }
+        .camera-status { display: flex; align-items: center; gap: .5rem; margin: -.5rem 0 1rem; font-size: .875rem; color: #57534e; }
+        .camera-status-dot { width: .5rem; height: .5rem; border-radius: 50%; background: #a8a29e; }
+        .camera-status.is-live .camera-status-dot { background: #b45309; }
+        @media (max-width: 640px) { .block-container { padding: 1.5rem 1rem 1rem; } }
         </style>
         """, unsafe_allow_html=True)
     st.title("Drink Watch")
@@ -247,14 +256,12 @@ def main():
                                    for event_type, zone in zip(table.event_type, table.zone)]
             table["track_id"] = table["track_id"].map(lambda value: "Unknown" if value == 0 else value)
             table["status"] = table.suspicious.map({1: "Suspicious", 0: "Not suspicious"}).fillna("Unreviewed")
-            table_style = table.style.apply(
-                lambda row: [
-                    "background-color: #f8d7da" if row.suspicious == 1 else
-                    "background-color: #d1e7dd" if row.suspicious == 0 else
-                    "background-color: #fff"
-                    for _ in row
-                ], axis=1).set_properties(**{"text-align": "center"}).set_table_styles(
-                    [{"selector": "th", "props": [("text-align", "center")]}])
+            table_style = table.style.map(
+                lambda status: (
+                    "color: #9a3412; font-weight: 500" if status == "Suspicious" else
+                    "color: #166534; font-weight: 500" if status == "Not suspicious" else
+                    "color: #57534e"
+                ), subset=["status"])
             st.dataframe(table_style,
                          hide_index=True, width="stretch", height=min(420, 39 * (len(table) + 1)),
                          column_order=["timestamp", "event_type", "track_id", "status"],
