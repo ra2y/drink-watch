@@ -42,6 +42,7 @@ This document records the behavior agreed for the camera monitoring system. It d
 - Person appearance matching uses a pretrained person reidentification encoder. Drink matching uses embeddings from the pretrained object segmentation model, which recognizes drink-container classes but was not trained to distinguish individual containers. Both use unvalidated thresholds. Returning candidates are marked uncertain and uncertain drinks do not automatically regain their previous owner.
 - Attention is an uncalibrated estimate from facial landmarks, not a direct measurement of gaze or awareness. The current hand-to-drink rule uses image-space proximity, which cannot prove physical contact.
 - The live preview displays processed frames at the processing rate after model initialization. During initialization it displays the camera feed before detections are available.
+- Saved incident clips retain every frame made available by processing and encode at the measured capture cadence, without a fixed FPS cap; actual frame availability depends on capture and processing cadence.
 - The person, drink, attention, contact, and handoff behavior has not been validated against representative live bar footage. Alerts require human review; the system cannot guarantee that a drink is safe.
 
 For tracking options and an evaluation plan, see [camera tracking research](camera-tracking-research.md). For the observation format, command, session split rules, and metric definitions, see [footage evaluation](footage-evaluation.md).

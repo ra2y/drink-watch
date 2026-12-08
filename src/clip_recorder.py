@@ -10,9 +10,10 @@ from event_store import insert_event, update_clip
 
 snapshot_directory = Path('data/snapshots')
 clip_directory = Path('data/clips')
+FALLBACK_CLIP_FPS = 20
 
 
-def log_event(event, frame, recent_frames, database_path, fps=20):
+def log_event(event, frame, recent_frames, database_path, fps=FALLBACK_CLIP_FPS):
     label = datetime.now().strftime('%Y%m%d_%H%M%S')
     event_name = f"{event['event_type']}_{label}_{uuid4().hex}"
     snapshot_directory.mkdir(parents=True, exist_ok=True)
@@ -63,7 +64,7 @@ def encode_clip(clip_file, frames, fps):
     return None
 
 
-def attach_clip(event_id, frames, database_path, fps=5):
+def attach_clip(event_id, frames, database_path, fps=FALLBACK_CLIP_FPS):
     if not frames:
         return
     clip_directory.mkdir(parents=True, exist_ok=True)
@@ -84,7 +85,7 @@ import threading
 
 
 class ClipRecorder:
-    """Capture a rolling window independently of the detection frame rate."""
+    """Retain processed frames with capture timestamps for incident clips."""
     def __init__(self, save=None, start=None, database_path=None):
         self.database_path = database_path
         self.save = save if save is not None else self._save_event
@@ -94,7 +95,6 @@ class ClipRecorder:
         self.lock = threading.Lock()
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.jobs = []
-        self.next_sample = None
         self.last_capture = None
         self.reserved = None
 
@@ -104,8 +104,11 @@ class ClipRecorder:
         return {**event, 'id': log_event(event, frame, [], self.database_path)}
 
     def _save_event(self, event, frame, frames):
-        if self.database_path is not None:
-            attach_clip(event['id'], frames, self.database_path, fps=5)
+        if self.database_path is not None and frames:
+            images = [image for _, image in frames]
+            duration = frames[-1][0] - frames[0][0] if len(frames) > 1 else 0
+            fps = (len(frames) - 1) / duration if duration > 0 else FALLBACK_CLIP_FPS
+            attach_clip(event['id'], images, self.database_path, fps=fps)
 
     def add_frame(self, frame, now):
         with self.lock:
@@ -120,29 +123,21 @@ class ClipRecorder:
                 if self.reserved is not None:
                     self.reserved['ended'] = True
                 self.frames.clear()
-                self.next_sample = None
             self.last_capture = now
-            if self.next_sample is None:
-                self.next_sample = now
-            if now + 1e-6 < self.next_sample:
-                return
             image = frame.copy()
-            while self.next_sample <= now + 1e-6:
-                timestamp = self.next_sample
-                self.next_sample += 0.2
-                self.frames.append((timestamp, image))
-                if self.reserved is not None and not self.reserved['ended'] and timestamp <= self.reserved['time'] + 5 + 1e-6:
-                    self.reserved['frames'].append((timestamp, image))
-                while self.frames and self.frames[0][0] < timestamp - 15 - 1e-6:
-                    self.frames.popleft()
-                remaining = []
-                for event, snapshot, end, images in self.pending:
-                    images.append(image)
-                    if timestamp >= end - 1e-6:
-                        self.jobs.append(self.executor.submit(self.save, event, snapshot, images))
-                    else:
-                        remaining.append((event, snapshot, end, images))
-                self.pending = remaining
+            self.frames.append((now, image))
+            if self.reserved is not None and not self.reserved['ended'] and now <= self.reserved['time'] + 5 + 1e-6:
+                self.reserved['frames'].append((now, image))
+            while self.frames and self.frames[0][0] < now - 15 - 1e-6:
+                self.frames.popleft()
+            remaining = []
+            for event, snapshot, end, images in self.pending:
+                images.append((now, image))
+                if now >= end - 1e-6:
+                    self.jobs.append(self.executor.submit(self.save, event, snapshot, images))
+                else:
+                    remaining.append((event, snapshot, end, images))
+            self.pending = remaining
 
     def reserve(self, now):
         with self.lock:
@@ -160,7 +155,7 @@ class ClipRecorder:
             reserved = self.reserved if self.reserved and self.reserved['time'] == now else None
             frames = reserved['frames'] if reserved else list(self.frames)
             crossed_gap = reserved['ended'] if reserved else bool(frames and frames[0][0] > now + 1e-6)
-            images = [image for timestamp, image in frames if now - 10 - 1e-6 <= timestamp <= now + 5 + 1e-6]
+            images = [(timestamp, image) for timestamp, image in frames if now - 10 - 1e-6 <= timestamp <= now + 5 + 1e-6]
             if crossed_gap and not reserved:
                 images = []
             event = self.start(event, frame) if self.start else event.copy()

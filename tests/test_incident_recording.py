@@ -32,7 +32,7 @@ class IncidentRecordingTests(unittest.TestCase):
                 recorder.close()
             self.assertEqual(list((root / 'clips').glob('*.mp4')), [])
 
-    def test_recorder_saves_event_snapshot_and_five_fps_clip(self):
+    def test_recorder_saves_every_stream_frame_without_fps_cap(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             database = root / 'events.db'
@@ -45,6 +45,8 @@ class IncidentRecordingTests(unittest.TestCase):
                 recorder.reserve(0)
                 recorder.record({'event_type': 'suspicious_contact', 'zone': 'drink_3',
                                  'track_id': 4, 'duration': 0}, frame, 0)
+                for index in range(1, 301):
+                    recorder.add_frame(np.full((16, 16, 3), index % 255, dtype=np.uint8), index / 60)
                 recorder.close()
 
             with closing(sqlite3.connect(database)) as connection, connection:
@@ -53,7 +55,8 @@ class IncidentRecordingTests(unittest.TestCase):
             self.assertTrue(Path(snapshot).is_file())
             self.assertTrue(Path(clip).is_file())
             video = cv2.VideoCapture(clip)
-            self.assertEqual(video.get(cv2.CAP_PROP_FPS), 5)
+            self.assertAlmostEqual(video.get(cv2.CAP_PROP_FPS), 60, delta=0.1)
+            self.assertEqual(video.get(cv2.CAP_PROP_FRAME_COUNT), 301)
             self.assertTrue(video.read()[0])
             video.release()
 

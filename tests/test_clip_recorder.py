@@ -20,7 +20,7 @@ class ClipRecorderTests(unittest.TestCase):
         recorder.close()
         save.assert_called_once()
         frames = save.call_args.args[2]
-        self.assertEqual([int(frames[0][0, 0, 0]), int(frames[-1][0, 0, 0])], [0, 75])
+        self.assertEqual([int(frames[0][1][0, 0, 0]), int(frames[-1][1][0, 0, 0])], [0, 75])
         self.assertEqual(len(frames), 76)
 
     def test_delayed_detection_uses_capture_time(self):
@@ -31,7 +31,7 @@ class ClipRecorderTests(unittest.TestCase):
         recorder.record({'event_type': 'incident'}, np.zeros((2, 2, 3), dtype=np.uint8), 10)
         recorder.close()
         frames = save.call_args.args[2]
-        self.assertEqual((int(frames[0][0, 0, 0]), int(frames[-1][0, 0, 0])), (0, 75))
+        self.assertEqual((int(frames[0][1][0, 0, 0]), int(frames[-1][1][0, 0, 0])), (0, 75))
 
     def test_camera_stall_finishes_without_fabricated_frames(self):
         save = Mock()
@@ -65,7 +65,7 @@ class ClipRecorderTests(unittest.TestCase):
         recorder.record({'event_type': 'incident'}, np.zeros((2, 2, 3), dtype=np.uint8), 10)
         recorder.close()
         frames = save.call_args.args[2]
-        self.assertEqual((int(frames[0][0, 0, 0]), int(frames[-1][0, 0, 0])), (0, 75))
+        self.assertEqual((int(frames[0][1][0, 0, 0]), int(frames[-1][1][0, 0, 0])), (0, 75))
 
     def test_stall_before_reservation_does_not_join_segments(self):
         save = Mock()

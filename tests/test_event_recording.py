@@ -26,7 +26,9 @@ class EventRecordingTests(unittest.TestCase):
                 return {**event, 'id': log_event(event, frame, [], database)}
 
             def save(event, frame, frames):
-                attach_clip(event['id'], frames, database)
+                images = [image for _, image in frames]
+                fps = (len(frames) - 1) / (frames[-1][0] - frames[0][0])
+                attach_clip(event['id'], images, database, fps=fps)
 
             recorder = ClipRecorder(save, start)
             for i in range(51):
